@@ -11,3 +11,7 @@ branches = true
 [[files]]
 path = "app/utils/tenko-book-api.ts"
 branches = true
+
+[[files]]
+path = "app/utils/tenko-book-table.ts"
+branches = true
