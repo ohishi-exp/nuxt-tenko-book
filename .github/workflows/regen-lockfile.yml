@@ -36,9 +36,12 @@ jobs:
         with:
           token: ${{ steps.app.outputs.token }}
 
+      # node 22 同梱の npm 10 は lock が無い状態から作ると `@vitest/coverage-v8` の解決で
+      # "Cannot read properties of null (reading 'edgesOut')" で落ちる (npm 11 は通る。
+      # lock が一度できれば npm 10 の `npm install` も通る)。lock を作るここだけ npm 11 にする。
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Regenerate package-lock.json (registry 解決)
         env:
