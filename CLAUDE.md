@@ -1,0 +1,28 @@
+# nuxt-tenko-book
+
+点呼簿アプリの front (大石運輸倉庫・北海大運だけが使う)。back は rust-tenko-book-worker の `/api/tenko-book/*`。
+決定事項 (画面・データの出どころ・権限など) は ohishi-exp/nuxt-tenko-book#1 を参照。下敷きは nuxt-leave。
+
+## 構成
+- Nuxt 4 + @nuxt/ui、SPA (`ssr: false`)、Cloudflare Workers (`cloudflare_module`)
+- API は `$fetch('/api/proxy/api/...')` → `server/api/proxy` → auth-worker `/alc-proxy` (service binding `AUTH_WORKER`) → `/api/tenko-book/*` は rust-tenko-book-worker
+- 型と呼び出しは `app/utils/tenko-book-api.ts` に集約 (Bearer を載せ 401 で /login へ戻す `createAuthedFetcher` も)。画面は `useTenkoBookApi()` (`$fetch`・`navigateTo`・`useAuth` を渡すだけ)
+- 運行の型・時刻の表示・一覧取得の失敗文は `@ohishi-exp/dtako-kit` (nuxt-dtako-admin の `packages/dtako-kit`)。自動 import されないので明示 import
+- 画面: `/` は今は worker への疎通確認 (`/api/tenko-book/me` の email / tenant_id) だけ
+
+## テスト
+- 純粋な変換・検証は `app/utils/*.ts` に置き、`tests/utils/` で単体テスト → `coverage_100.toml` に登録 (100%)
+- `.vue` は登録しない。`v8 ignore` は使わない
+- `npm test` / `npm run typecheck`
+
+## 本番
+- merge (auto-merge) で出るのは staging まで (本番には出ない)。本番は Tag Release (workflow_dispatch、入力なし) を手で打つ
+
+## 罠
+- `@ippoan/*`・`@ohishi-exp/*` は GitHub Packages。ローカルで npm install が通らない (E401) ときは CI が初検証。lock は `regen-lockfile` workflow が作る
+- `@nuxt/schema` が二重に入ると nuxt.config の `nitro.preset` が型エラーになる (nuxt と @nuxt/ui の版を揃える)
+- wrangler.toml の named env は binding を継承しない → env ごとに再宣言。`[secrets] required = []` も各 env で。`INTERNAL_SHARED_SECRET` を `required` に書かない (deploy が落ちる)
+- Secrets Store binding 名に `NUXT_PUBLIC_` を付けない (起動時 crash)
+- `.ippoan-dev.yaml` は置かない (dev-proxy の registry 未登録だと CI が落ちる)
+- no-traffic deploy は既存 Worker 前提。初回は `staging_no_traffic` / `release_no_traffic` を false にしてある (Worker ができた後に true へ戻すかは別に判断)
+- back と auth-worker の振り分けが本番に出る前に Tag Release しない
