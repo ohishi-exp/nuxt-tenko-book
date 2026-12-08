@@ -30,6 +30,50 @@ export interface FetchOptions {
 
 export type Fetcher = <T>(url: string, options?: FetchOptions) => Promise<T>
 
+/** 実際に HTTP を投げる関数 ($fetch に渡す形)。画面は $fetch、テストは偽物 */
+export type RequestFn = (url: string, options: {
+  method: NonNullable<FetchOptions['method']>
+  body?: Record<string, unknown>
+  query?: FetchOptions['query']
+  headers: Record<string, string>
+}) => Promise<unknown>
+
+export interface AuthedFetcherDeps {
+  /** 今の browser JWT (無ければ null) */
+  token: () => string | null | undefined
+  /** 401 (ログイン切れ) のとき認証状態を捨てる */
+  clearAuth: () => void
+  /** 401 のとき /login へ戻す */
+  toLogin: () => unknown
+  request: RequestFn
+}
+
+/**
+ * JWT を Bearer で載せ、401 なら認証状態を捨てて /login へ戻してからエラーを投げ直す fetcher。
+ */
+export function createAuthedFetcher(deps: AuthedFetcherDeps): Fetcher {
+  return async <T>(url: string, options: FetchOptions = {}) => {
+    const headers: Record<string, string> = { ...options.headers }
+    const token = deps.token()
+    if (token) headers.Authorization = `Bearer ${token}`
+    try {
+      return await deps.request(url, {
+        method: options.method ?? 'GET',
+        body: options.body as Record<string, unknown> | undefined,
+        query: options.query,
+        headers,
+      }) as T
+    }
+    catch (e) {
+      if (errorStatus(e) === 401) {
+        deps.clearAuth()
+        await deps.toLogin()
+      }
+      throw e
+    }
+  }
+}
+
 export function createTenkoBookApi(fetcher: Fetcher) {
   return {
     health(): Promise<Health> {

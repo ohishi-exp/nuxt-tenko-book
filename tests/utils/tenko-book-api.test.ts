@@ -2,8 +2,10 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   API_BASE,
   TENKO_BOOK_BASE,
+  createAuthedFetcher,
   createTenkoBookApi,
   errorStatus,
+  type AuthedFetcherDeps,
   type Fetcher,
 } from '~/utils/tenko-book-api'
 
@@ -48,5 +50,56 @@ describe('errorStatus', () => {
     expect(errorStatus(null)).toBeUndefined()
     expect(errorStatus('x')).toBeUndefined()
     expect(errorStatus({})).toBeUndefined()
+  })
+})
+
+describe('createAuthedFetcher', () => {
+  function deps(over: Partial<AuthedFetcherDeps> = {}) {
+    const d = {
+      token: vi.fn(() => null as string | null),
+      clearAuth: vi.fn(),
+      toLogin: vi.fn(async () => undefined),
+      request: vi.fn(async () => ({ ok: true }) as unknown),
+      ...over,
+    }
+    return d
+  }
+
+  it('token があれば Bearer を載せ、既定は GET', async () => {
+    const d = deps({ token: vi.fn(() => 'jwt') })
+    await expect(createAuthedFetcher(d)('/u')).resolves.toEqual({ ok: true })
+    expect(d.request).toHaveBeenCalledWith('/u', {
+      method: 'GET',
+      body: undefined,
+      query: undefined,
+      headers: { Authorization: 'Bearer jwt' },
+    })
+  })
+
+  it('token が無ければ Authorization を付けず、渡した method / body / query / headers をそのまま渡す', async () => {
+    const d = deps()
+    await createAuthedFetcher(d)('/u', { method: 'POST', body: { a: 1 }, query: { q: 'x' }, headers: { 'X-A': 'b' } })
+    expect(d.request).toHaveBeenCalledWith('/u', {
+      method: 'POST',
+      body: { a: 1 },
+      query: { q: 'x' },
+      headers: { 'X-A': 'b' },
+    })
+  })
+
+  it('401 なら認証状態を捨てて /login へ戻し、エラーは投げ直す', async () => {
+    const err = { statusCode: 401 }
+    const d = deps({ request: vi.fn(async () => { throw err }) })
+    await expect(createAuthedFetcher(d)('/u')).rejects.toBe(err)
+    expect(d.clearAuth).toHaveBeenCalledOnce()
+    expect(d.toLogin).toHaveBeenCalledOnce()
+  })
+
+  it('401 以外は /login へ戻さずに投げ直す', async () => {
+    const err = { statusCode: 500 }
+    const d = deps({ request: vi.fn(async () => { throw err }) })
+    await expect(createAuthedFetcher(d)('/u')).rejects.toBe(err)
+    expect(d.clearAuth).not.toHaveBeenCalled()
+    expect(d.toLogin).not.toHaveBeenCalled()
   })
 })

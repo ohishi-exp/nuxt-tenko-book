@@ -6,7 +6,7 @@
 ## 構成
 - Nuxt 4 + @nuxt/ui、SPA (`ssr: false`)、Cloudflare Workers (`cloudflare_module`)
 - API は `$fetch('/api/proxy/api/...')` → `server/api/proxy` → auth-worker `/alc-proxy` (service binding `AUTH_WORKER`) → `/api/tenko-book/*` は rust-tenko-book-worker
-- 型と呼び出しは `app/utils/tenko-book-api.ts` に集約。画面は `useTenkoBookApi()` (Bearer を載せ、401 で /login)
+- 型と呼び出しは `app/utils/tenko-book-api.ts` に集約 (Bearer を載せ 401 で /login へ戻す `createAuthedFetcher` も)。画面は `useTenkoBookApi()` (`$fetch`・`navigateTo`・`useAuth` を渡すだけ)
 - 運行の型・時刻の表示・一覧取得の失敗文は `@ohishi-exp/dtako-kit` (nuxt-dtako-admin の `packages/dtako-kit`)。自動 import されないので明示 import
 - 画面: `/` は今は worker への疎通確認 (`/api/tenko-book/me` の email / tenant_id) だけ
 
