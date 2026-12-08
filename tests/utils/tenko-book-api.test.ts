@@ -1,7 +1,9 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   API_BASE,
+  RECORDS_PER_PAGE,
   TENKO_BOOK_BASE,
+  TENKO_RECORDS_URL,
   createAuthedFetcher,
   createTenkoBookApi,
   errorStatus,
@@ -101,5 +103,43 @@ describe('createAuthedFetcher', () => {
     await expect(createAuthedFetcher(d)('/u')).rejects.toBe(err)
     expect(d.clearAuth).not.toHaveBeenCalled()
     expect(d.toLogin).not.toHaveBeenCalled()
+  })
+})
+
+describe('dayRecords', () => {
+  function pagedFetcher(pages: { records: { id: string }[], total: number }[]) {
+    const calls: { url: string, options: unknown }[] = []
+    const fetcher = vi.fn(async (url: string, options?: unknown) => {
+      calls.push({ url, options })
+      const p = pages[calls.length - 1]!
+      return { ...p, page: calls.length, per_page: RECORDS_PER_PAGE }
+    }) as unknown as Fetcher
+    return { fetcher, calls }
+  }
+  const range = { date_from: '2026-12-06T15:00:00.000Z', date_to: '2026-12-07T14:59:59.999Z' }
+
+  it('JST の 1 日を日時の形で渡し、1 ページで揃えば 1 回だけ叩く', async () => {
+    const { fetcher, calls } = pagedFetcher([{ records: [{ id: 'a' }], total: 1 }])
+    await expect(createTenkoBookApi(fetcher).dayRecords('2026-12-07')).resolves.toEqual([{ id: 'a' }])
+    expect(TENKO_RECORDS_URL).toBe('/api/proxy/api/tenko/records')
+    expect(calls).toEqual([{ url: TENKO_RECORDS_URL, options: { query: { ...range, page: 1, per_page: 100 } } }])
+  })
+
+  it('total に届くまでページを回す', async () => {
+    const { fetcher, calls } = pagedFetcher([
+      { records: [{ id: 'a' }, { id: 'b' }], total: 3 },
+      { records: [{ id: 'c' }], total: 3 },
+    ])
+    await expect(createTenkoBookApi(fetcher).dayRecords('2026-12-07')).resolves.toEqual([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
+    expect(calls.map(c => (c.options as { query: { page: number } }).query.page)).toEqual([1, 2])
+  })
+
+  it('total に届かなくても空のページが来たら止める (途中で件数が減った等)', async () => {
+    const { fetcher, calls } = pagedFetcher([
+      { records: [{ id: 'a' }], total: 5 },
+      { records: [], total: 5 },
+    ])
+    await expect(createTenkoBookApi(fetcher).dayRecords('2026-12-07')).resolves.toEqual([{ id: 'a' }])
+    expect(calls).toHaveLength(2)
   })
 })
