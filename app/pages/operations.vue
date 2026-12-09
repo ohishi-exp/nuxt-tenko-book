@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { filterByOffice } from '~/utils/office-filter'
 import { buildOperationsView } from '~/utils/operations-table'
 
-// 運行の確認 (営業所ごと・車両ごとの出庫・帰庫 (デジタコ) と運行の様子 (一番星))
+// 運行の確認 (営業所ごと・車両ごとの出庫・帰庫 (デジタコ) と運行の様子 (一番星))。営業所で絞れる
 const { date, book, loading, error, load, move } = useVehicleBook()
-const view = computed(() => (book.value ? buildOperationsView(book.value, date.value) : null))
+const { office, options: officeItems } = useOfficeFilter(book)
+const view = computed(() => (book.value ? filterByOffice(buildOperationsView(book.value, date.value), office.value) : null))
 </script>
 
 <template>
@@ -13,7 +15,10 @@ const view = computed(() => (book.value ? buildOperationsView(book.value, date.v
         <h1 class="text-xl font-bold">運行の確認</h1>
         <ULink to="/" class="text-sm text-(--ui-text-muted) underline">← 点呼簿へ戻る</ULink>
       </div>
-      <DayPicker v-model="date" :loading="loading" @move="move" @reload="load" />
+      <div class="flex flex-wrap items-center gap-2">
+        <DayPicker v-model="date" :loading="loading" @move="move" @reload="load" />
+        <USelect v-model="office" :items="officeItems" aria-label="営業所" class="min-w-48" />
+      </div>
     </div>
 
     <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" />

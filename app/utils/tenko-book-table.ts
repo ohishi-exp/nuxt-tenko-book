@@ -20,6 +20,8 @@ export interface SelfDeclaration {
 
 /** 点呼 1 件 (book.rs `Tenko`) */
 export interface Tenko {
+  /** 点呼の記録の ID (借りる点呼を指すのに使う。画面には出さない) */
+  id: string
   /** UTC の ISO 時刻 */
   recorded_at: string
   tenko_method: string
@@ -73,9 +75,28 @@ export interface Operation {
   return_at: string | null
 }
 
-/** 車両の乗務員 1 人 (vehicle_book.rs `CrewRow`) */
+/** 乗務前・乗務後のどちらの欄か (vehicle_book.rs `LinkKind`) */
+export type LinkKind = 'pre' | 'post'
+
+/** 手で借りた点呼の出どころと記録 (vehicle_book.rs `LinkInfo`) */
+export interface LinkInfo {
+  /** その点呼が自動で入っていた行の車両 (どこにも入っていなければ null) */
+  source_vehicle_cd: string | null
+  source_unko_no: string | null
+  reason: string
+  changed_by_name: string
+  created_at: string
+}
+
+/** 車両の乗務員 1 人 (vehicle_book.rs `CrewRow`)。デジタコの運行 1 件、または一番星だけの乗務員 */
 export interface CrewRow extends Row {
+  /** 行の出どころ (デジタコの運行 / 一番星だけ) */
+  source: 'dtako' | 'ichiban'
   operations: Operation[]
+  /** 乗務前を手で借りた点呼に置き換えたとき */
+  pre_link: LinkInfo | null
+  /** 乗務後を手で借りた点呼に置き換えたとき */
+  post_link: LinkInfo | null
 }
 
 /** 車両 1 台 (vehicle_book.rs `VehicleRow`) */
@@ -294,15 +315,26 @@ export function methodNumber(method: string | null): string | null {
   switch (method) {
     case '通常点呼':
     case '対面点呼':
+    case 'IT点呼': // IT 点呼は対面と同じ扱い (「IT」の文字は点呼簿に出さない)
       return '1'
     case '電話点呼':
       return '2'
-    case 'IT点呼':
     case '遠隔点呼':
       return '3'
     default:
       return null
   }
+}
+
+/** IT 点呼 (点呼簿では対面と同じ扱い。点呼者は空欄・「IT」の文字は出さない) */
+export function isItTenko(method: string | null): boolean {
+  return method === 'IT点呼'
+}
+
+/** 点呼一覧の「方法」の文言 (IT 点呼は「対面」。無ければ「—」) */
+export function methodLabel(method: string | null): string {
+  if (isItTenko(method)) return '対面'
+  return method || EMPTY
 }
 
 /** 対面①電話②遠隔③の欄 (「1・2・3」を並べ、該当の番号を丸) */
@@ -376,7 +408,48 @@ export function formatChecks(t: Tenko): string {
  * JST の日付が date と違えば「12/08 3:10」。読めなければ文字列のまま
  */
 export function formatBookTime(recordedAt: string, date: string): string {
-  return formatTenkoTime(recordedAt, date).replace(/(^|\s)0(\d:\d{2})$/, '$1$2')
+  return dropLeadingZero(formatTenkoTime(recordedAt, date))
+}
+
+/** 「04:18」「12/08 03:10」の時の先頭の 0 を落とす */
+function dropLeadingZero(time: string): string {
+  return time.replace(/(^|\s)0(\d:\d{2})$/, '$1$2')
+}
+
+/**
+ * 備考のデジタコの時刻 (出庫・帰庫の壁時計を「H:MM」。日が違えば「12/08 3:10」。無ければ「—」)。
+ * 時差は足さない (`formatDtakoWallClock`)
+ */
+export function formatDtakoBookTime(wallClock: string | null, date: string): string {
+  return dropLeadingZero(formatDtakoWallClock(wallClock, date))
+}
+
+/**
+ * 営業所の表で、同じ乗務員のデジタコの行 (`source: "dtako"`) が 2 行以上あるときの備考
+ * (「岸上 勝吉: デジタコ 1926 4:18〜16:49 / 1926 16:50〜16:51」)。
+ * 乗務員は表に最初に出た順、行は出庫の早い順 (出庫の無い行は最後)。車番は 4 桁、帰庫が無ければ「4:18〜」
+ */
+export function dtakoShiftNotes(vehicles: VehicleRow[], date: string): string[] {
+  const crews = new Map<string, { name: string, ops: { vehicle: string, out: string | null, in: string | null }[] }>()
+  for (const v of vehicles) {
+    for (const c of v.crews) {
+      const op = c.operations[0]
+      if (c.source !== 'dtako' || !op) continue
+      const entry = crews.get(c.employee_id) ?? { name: c.name, ops: [] }
+      entry.ops.push({ vehicle: v.vehicle_name, out: op.garage_out_at, in: op.garage_in_at })
+      crews.set(c.employee_id, entry)
+    }
+  }
+  // 出庫の無い行は最後
+  const outKey = (o: { out: string | null }) => o.out ?? '\uffff'
+  return [...crews.values()]
+    .filter(e => e.ops.length >= 2)
+    .map((e) => {
+      const spans = e.ops
+        .sort((a, b) => outKey(a).localeCompare(outKey(b)))
+        .map(o => `${vehicleNumber(o.vehicle)} ${formatDtakoBookTime(o.out, date)}〜${o.in ? formatDtakoBookTime(o.in, date) : ''}`)
+      return `${e.name}: デジタコ ${spans.join(' / ')}`
+    })
 }
 
 /** 様式の点呼 1 件の欄 */
@@ -427,7 +500,8 @@ export function toBookCell(t: Tenko | null, date: string): BookCell {
     drunk: drunkChoices(t.alcohol_result, t.alcohol_value),
     drunkNote: drunkNote(t.alcohol_result, t.alcohol_value),
     checks: formatChecks(t),
-    manager: t.manager_name || '',
+    // IT 点呼の点呼者は手書き用に空ける
+    manager: isItTenko(t.tenko_method) ? '' : t.manager_name || '',
   }
 }
 
@@ -460,6 +534,92 @@ export interface BookRow {
   post: BookCell[]
   /** 表に出ていない点呼の印 (「他 1 件」。点呼一覧で見せる。無ければ空) */
   othersLabel: string
+  /** デジタコの行 (運行NO がある行) の乗務前・乗務後の欄を手で借りる材料 (それ以外の行は null) */
+  slots: Record<LinkKind, BookSlot> | null
+}
+
+/** 乗務前・乗務後の欄 1 つを手で借りる材料 */
+export interface BookSlot {
+  kind: LinkKind
+  unkoNo: string
+  employeeId: string
+  /** 手で借りた記録 (借りていなければ null) */
+  link: LinkInfo | null
+  /** 手で借りた欄の印 (「※1」。営業所の表の中で上から順。借りていなければ空) */
+  mark: string
+  /** 欄が空で、点呼を借りられる */
+  canBorrow: boolean
+  /** 今その欄に出ている文字 (保存の previous_label。空なら「空欄」) */
+  previousLabel: string
+}
+
+export const LINK_KINDS: LinkKind[] = ['pre', 'post']
+
+export const LINK_KIND_LABELS: Record<LinkKind, string> = {
+  pre: '乗務前',
+  post: '乗務後',
+}
+
+/** 欄に出ている文字 → 保存の previous_label (空なら「空欄」) */
+export function previousLabel(text: string): string {
+  return text || '空欄'
+}
+
+/**
+ * 車両名の番号 4 桁 (末尾の数字。「38-34」のようなハイフン区切りもつなぐ)。
+ * 4 桁に満たなければ車両名のまま
+ */
+export function vehicleNumber(name: string): string {
+  const m = /(\d[\d-]*)\D*$/.exec(name)
+  const digits = m ? m[1]!.replace(/-/g, '') : ''
+  return digits.length >= 4 ? digits.slice(-4) : name
+}
+
+/**
+ * 備考の 1 行 (「※1 3834 乗務前: 3829 の 7:05 の点呼を参照 (理由: ○○)」)。
+ * 元の車両が分からなければ「—」
+ */
+export function linkNote(mark: string, vehicle: string, kind: LinkKind, sourceVehicle: string | null, time: string, reason: string): string {
+  const source = sourceVehicle == null ? EMPTY : vehicleNumber(sourceVehicle)
+  return `${mark} ${vehicleNumber(vehicle)} ${LINK_KIND_LABELS[kind]}: ${source} の ${time} の点呼を参照 (理由: ${reason})`
+}
+
+/**
+ * 営業所の表の手で借りた欄に上から順に印 (※1, ※2 …) を付け、備考の行を返す。
+ * vehicleNames は車両コード → 車両名 (元の車番を引く)
+ */
+export function markLinks(rows: BookRow[], vehicleNames: Map<string, string>): string[] {
+  const notes: string[] = []
+  for (const r of rows) {
+    for (const kind of LINK_KINDS) {
+      const s = r.slots?.[kind]
+      if (!s?.link) continue
+      s.mark = `※${notes.length + 1}`
+      const source = s.link.source_vehicle_cd == null ? null : vehicleNames.get(s.link.source_vehicle_cd) ?? null
+      notes.push(linkNote(s.mark, r.vehicle, kind, source, r[kind][0]!.time, s.link.reason))
+    }
+  }
+  return notes
+}
+
+/** デジタコの行 (運行NO がある行) の乗務前・乗務後の欄の材料 (それ以外は null) */
+export function crewSlots(c: CrewRow, date: string): Record<LinkKind, BookSlot> | null {
+  const unkoNo = c.source === 'dtako' ? c.operations[0]?.unko_no : undefined
+  if (!unkoNo) return null
+  const slot = (kind: LinkKind): BookSlot => {
+    const t = c[kind]
+    const link = kind === 'pre' ? c.pre_link : c.post_link
+    return {
+      kind,
+      unkoNo,
+      employeeId: c.employee_id,
+      link,
+      mark: '',
+      canBorrow: !t && !link,
+      previousLabel: previousLabel(t ? formatBookTime(t.recorded_at, date) : ''),
+    }
+  }
+  return { pre: slot('pre'), post: slot('post') }
 }
 
 export interface BookUnassignedRow extends BookRow {
@@ -475,6 +635,8 @@ export interface BookSection {
   /** 日付の行に出す営業所名 */
   officeName: string
   rows: BookRow[]
+  /** 表の下の備考 (手で借りた欄の印ごとに 1 行。無ければ空) */
+  notes: string[]
   /** この営業所のその日の点呼の一覧 (モーダル) */
   tenkos: TenkoListItem[]
 }
@@ -512,6 +674,8 @@ export function othersLabel(count: number): string {
 /** 点呼一覧の 1 行 */
 export interface TenkoListItem {
   key: string
+  /** 点呼の記録の ID (借りる点呼を選ぶのに使う。画面には出さない) */
+  id: string
   /** 点呼日時 (JST) */
   time: string
   crew: string
@@ -532,7 +696,7 @@ export interface TenkoSource {
 
 /**
  * 行の点呼 (乗務前・乗務後・その他) を全部集めて時刻順の一覧に。
- * 同じ乗務員が複数の車両に乗ると同じ点呼が各行に入るので、乗務員と点呼日時で 1 件にまとめる
+ * 同じ乗務員が複数の車両に乗ると同じ点呼が各行に入るので、点呼の ID で 1 件にまとめる
  */
 export function collectTenkos(sources: TenkoSource[], date: string): TenkoListItem[] {
   const found = new Map<string, { tenko: Tenko, row: Row, kind: string, vehicles: string[] }>()
@@ -544,7 +708,7 @@ export function collectTenkos(sources: TenkoSource[], date: string): TenkoListIt
     ]
     for (const [kind, tenko] of entries) {
       if (!tenko) continue
-      const key = `${row.employee_id}/${tenko.recorded_at}`
+      const key = tenko.id
       const seen = found.get(key)
       if (!seen) found.set(key, { tenko, row, kind, vehicles: vehicle ? [vehicle] : [] })
       else if (vehicle && !seen.vehicles.includes(vehicle)) seen.vehicles.push(vehicle)
@@ -554,11 +718,12 @@ export function collectTenkos(sources: TenkoSource[], date: string): TenkoListIt
     .sort(([, a], [, b]) => Date.parse(a.tenko.recorded_at) - Date.parse(b.tenko.recorded_at))
     .map(([key, { tenko, row, kind, vehicles }]) => ({
       key,
+      id: tenko.id,
       time: formatTenkoTime(tenko.recorded_at, date),
       crew: row.name,
       vehicle: vehicles.length ? vehicles.join(' / ') : EMPTY,
       kind,
-      method: tenko.tenko_method || EMPTY,
+      method: methodLabel(tenko.tenko_method),
       drunk: formatDrunk(tenko.alcohol_result, tenko.alcohol_value),
       manager: tenko.manager_name || EMPTY,
     }))
@@ -569,7 +734,7 @@ function bookTrips(trips: Trip[]): string[] {
   return formatTrips(trips).filter(t => t !== EMPTY)
 }
 
-function bookRow(key: string, vehicle: string, row: Row | null, date: string): BookRow {
+function bookRow(key: string, vehicle: string, row: Row | null, date: string, slots: BookRow['slots'] = null): BookRow {
   const others = row ? otherTenkos(row) : []
   const mid = row ? midTenkos(row) : []
   return {
@@ -581,26 +746,33 @@ function bookRow(key: string, vehicle: string, row: Row | null, date: string): B
     mid: mid.length ? mid.map(t => toBookCell(t, date)) : [toBookCell(null, date)],
     post: [toBookCell(row?.post ?? null, date)],
     othersLabel: othersLabel(others.length - mid.length),
+    slots,
   }
 }
 
 /** 車両 1 台 → 様式の行 (乗務員ごとに 1 行。乗務員が居なければ乗務員を空にした 1 行) */
 export function vehicleBookRows(v: VehicleRow, date: string): BookRow[] {
   if (!v.crews.length) return [bookRow(v.vehicle_cd, v.vehicle_name, null, date)]
-  return v.crews.map(c => bookRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, date))
+  return v.crews.map(c => bookRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, date, crewSlots(c, date)))
 }
 
 /** 応答 → 点呼記録簿の画面 (営業所ごとの表 + 所属未確定 + 注意)。date は選んだ日 */
 export function buildBookView(book: VehicleBook, date: string): BookView {
+  const vehicleNames = new Map(book.offices.flatMap(o => o.vehicles.map(v => [v.vehicle_cd, v.vehicle_name] as const)))
   return {
-    offices: book.offices.map(o => ({
-      key: o.office_id,
-      heading: officeHeading(o.office_name, o.company_name),
-      companyName: o.company_name ?? '',
-      officeName: o.office_name,
-      rows: o.vehicles.flatMap(v => vehicleBookRows(v, date)),
-      tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),
-    })),
+    offices: book.offices.map((o) => {
+      const rows = o.vehicles.flatMap(v => vehicleBookRows(v, date))
+      return {
+        key: o.office_id,
+        heading: officeHeading(o.office_name, o.company_name),
+        companyName: o.company_name ?? '',
+        officeName: o.office_name,
+        rows,
+        // 備考: 点呼を借りた ※ の行 → 同じ乗務員のデジタコが 2 行以上の行
+        notes: [...markLinks(rows, vehicleNames), ...dtakoShiftNotes(o.vehicles, date)],
+          tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),
+      }
+    }),
     unassigned: book.unassigned.map(u => ({
       ...bookRow(u.row.employee_id, '', u.row, date),
       reason: reasonLabel(u.reason),

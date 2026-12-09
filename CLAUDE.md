@@ -9,6 +9,10 @@
 - 型と呼び出しは `app/utils/tenko-book-api.ts` に集約 (Bearer を載せ 401 で /login へ戻す `createAuthedFetcher` も)。画面は `useTenkoBookApi()` (`$fetch`・`navigateTo`・`useAuth` を渡すだけ)
 - 運行の型・時刻の表示・一覧取得の失敗文は `@ohishi-exp/dtako-kit` (nuxt-dtako-admin の `packages/dtako-kit`)。自動 import されないので明示 import
 - 画面: `/` は 1 日分の点呼簿 (大石運輸倉庫の「点呼記録簿」の様式: 会社名・タイトル・押印欄・日付・本日の伝達事項・注意書き + 乗務前始業 / 中間電話 / 乗務後終業の列。`/api/tenko-book/vehicle-book?date=` 1 本を `app/utils/tenko-book-table.ts` で営業所ごとの車両の表 + 所属未確定の表に組む。表と上部は `app/components/BookTable.vue`、丸で囲む「1・2・3」「有・無」は `ChoiceMarks.vue`)。1 行 = 車両 × 乗務員 (運行の無い車両も載せる)。点呼の無い欄は空 (手書き用)。中間の欄は `others` (無い版の worker では `normal`) のうち電話点呼だけ、残りは「他 N 件」→ 営業所ごとの「点呼一覧」モーダル (`TenkoListModal.vue`。全部の点呼を時刻順に)。印刷は `main.css` の `@media print` (A4 横・営業所ごとに改ページ、上部も営業所ごとに)
+- 点呼の手借り: デジタコの行 (`source: "dtako"`・運行NO あり) の乗務前・乗務後の時刻欄が空なら「借りる」(印刷に出さない) → `BorrowTenkoModal.vue` (候補は `borrowCandidates`: その営業所 + 所属未確定のその乗務員の点呼)。保存は `POST /tenko-links` (`useTenkoLinkSave`、変えた人はヘッダーと同じ利用者名)。借りた欄 (`pre_link` / `post_link`) は時刻の横に「※1」(営業所の表の中で上から順、`markLinks`) → 押すと `TenkoLinkHistoryModal.vue` (`GET /tenko-links` の履歴と「借りるのをやめる」= `tenko_record_id: null`)。組み立ては `app/utils/tenko-links.ts`
+- 表の下の「備考」(印刷にも出す): ※ の行 (「※1 3834 乗務前: 3829 の 7:05 の点呼を参照 (理由: …)」。車番は `vehicleNumber` の 4 桁) → 同じ乗務員のデジタコの行が 2 行以上なら出庫・帰庫 (壁時計) の行 (`dtakoShiftNotes`)
+- IT 点呼は点呼簿では対面と同じ (①に丸・点呼者は空欄・「IT」の文字を出さない。点呼一覧の方法も「対面」)
+- 点呼簿・運行の確認は営業所で絞れる (`?office=<office_id>` / `unassigned`、最後の選択は localStorage。`app/utils/office-filter.ts` + `useOfficeFilter`)。営業所が決まらない車両の注意は「すべて」のときだけ
 - `/operations` は運行の確認 (同じ `/vehicle-book` を `app/utils/operations-table.ts` で車両ごとの出庫・帰庫 (デジタコの壁時計)・運行の様子 (一番星) に組む)。日付の操作と取得は `useVehicleBook` + `DayPicker.vue` で 2 画面共通
 - `/office-sources` は営業所の対応表 (一番星の部門・デジタコの営業所 → 点呼の営業所)。組み立ては `app/utils/office-sources.ts`、選び直した行だけ PUT / DELETE
 

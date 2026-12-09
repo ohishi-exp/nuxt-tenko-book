@@ -9,6 +9,7 @@
 
 import type { VehicleBook } from './tenko-book-table'
 import type { OfficeSources, SourceKind } from './office-sources'
+import type { TenkoLinkBody, TenkoLinkHistory, TenkoLinksResponse } from './tenko-links'
 
 export const API_BASE = '/api/proxy/api'
 export const TENKO_BOOK_BASE = `${API_BASE}/tenko-book`
@@ -99,6 +100,17 @@ export function createTenkoBookApi(fetcher: Fetcher) {
     /** 対応表の 1 件を消す (未設定に戻す) */
     async deleteOfficeSource(source: SourceKind, code: string): Promise<void> {
       await fetcher(officeSourceUrl(source, code), { method: 'DELETE' })
+    },
+    /** 乗務前・乗務後の欄に点呼を手で借りる (`tenko_record_id: null` でやめる) */
+    async postTenkoLink(body: TenkoLinkBody): Promise<void> {
+      await fetcher(`${TENKO_BOOK_BASE}/tenko-links`, { method: 'POST', body })
+    },
+    /** その行 (運行NO × 乗務員) の手で借りた履歴 (新しい順) */
+    async tenkoLinks(date: string, unkoNo: string, employeeId: string): Promise<TenkoLinkHistory[]> {
+      const res = await fetcher<TenkoLinksResponse>(`${TENKO_BOOK_BASE}/tenko-links`, {
+        query: { date, unko_no: unkoNo, employee_id: employeeId },
+      })
+      return res.links
     },
   }
 }
