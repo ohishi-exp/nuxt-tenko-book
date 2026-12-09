@@ -24,7 +24,10 @@ function crew(over: Partial<CrewRow> = {}): CrewRow {
     garage_out_at: null,
     garage_in_at: null,
     trips: [],
+    source: 'dtako',
     operations: [],
+    pre_link: null,
+    post_link: null,
     ...over,
   }
 }

@@ -5,8 +5,19 @@ import {
   DETECTOR_NOTE,
   EMPTY,
   REASON_LABELS,
+  LINK_KIND_LABELS,
+  LINK_KINDS,
   bookDateLabel,
   buildBookView,
+  crewSlots,
+  dtakoShiftNotes,
+  formatDtakoBookTime,
+  isItTenko,
+  linkNote,
+  markLinks,
+  methodLabel,
+  previousLabel,
+  vehicleNumber,
   cellText,
   collectTenkos,
   detectorChoices,
@@ -34,6 +45,7 @@ import {
   type BookCell,
   type Choice,
   type CrewRow,
+  type LinkInfo,
   type Row,
   type Tenko,
   type VehicleBook,
@@ -44,6 +56,8 @@ const DATE = '2026-12-07'
 
 function tenko(over: Partial<Tenko> = {}): Tenko {
   return {
+    // 点呼の ID は時刻から作る (同じ時刻の別の点呼を作るときは id を渡す)
+    id: `t-${over.recorded_at ?? '2026-12-06T22:05:00Z'}`,
     recorded_at: '2026-12-06T22:05:00Z', // JST 12/07 07:05
     tenko_method: '対面点呼',
     alcohol_result: 'normal',
@@ -79,7 +93,7 @@ function row(over: Partial<Row> = {}): Row {
 }
 
 function crew(over: Partial<CrewRow> = {}): CrewRow {
-  return { ...row(), operations: [], ...over }
+  return { ...row(), source: 'ichiban', operations: [], pre_link: null, post_link: null, ...over }
 }
 
 function vehicle(over: Partial<VehicleRow> = {}): VehicleRow {
@@ -287,8 +301,21 @@ describe('methodNumber / methodChoices', () => {
     expect(methodNumber('通常点呼')).toBe('1')
     expect(methodNumber('対面点呼')).toBe('1')
     expect(methodNumber('電話点呼')).toBe('2')
-    expect(methodNumber('IT点呼')).toBe('3')
     expect(methodNumber('遠隔点呼')).toBe('3')
+  })
+
+  it('IT 点呼は対面と同じ 1 に丸', () => {
+    expect(methodNumber('IT点呼')).toBe('1')
+    expect(isItTenko('IT点呼')).toBe(true)
+    expect(isItTenko('対面点呼')).toBe(false)
+    expect(isItTenko(null)).toBe(false)
+  })
+
+  it('点呼一覧の方法: IT 点呼は「対面」、無ければ「—」、他はそのまま', () => {
+    expect(methodLabel('IT点呼')).toBe('対面')
+    expect(methodLabel('電話点呼')).toBe('電話点呼')
+    expect(methodLabel('')).toBe(EMPTY)
+    expect(methodLabel(null)).toBe(EMPTY)
   })
 
   it('知らない値・無しは丸なし', () => {
@@ -420,7 +447,7 @@ describe('formatBookTime', () => {
 
 describe('toBookCell / cellText', () => {
   it('点呼 1 件を様式の欄に', () => {
-    const c = toBookCell(tenko({ location: '本社', alcohol_result: 'over', alcohol_value: 0.3, tenko_method: 'IT点呼' }), DATE)
+    const c = toBookCell(tenko({ location: '本社', alcohol_result: 'over', alcohol_value: 0.3, tenko_method: '遠隔点呼' }), DATE)
     expect(c.time).toBe('7:05')
     expect(c.location).toBe('本社')
     expect(circled(c.method)).toEqual(['3'])
@@ -429,6 +456,12 @@ describe('toBookCell / cellText', () => {
     expect(c.drunkNote).toBe('0.30')
     expect(c.checks).toBe('良 (指示: 安全運転)')
     expect(c.manager).toBe('管理者A')
+  })
+
+  it('IT 点呼は対面 (1) に丸、点呼者は空欄', () => {
+    const c = toBookCell(tenko({ tenko_method: 'IT点呼' }), DATE)
+    expect(circled(c.method)).toEqual(['1'])
+    expect(c.manager).toBe('')
   })
 
   it('場所・点呼者が無ければ空', () => {
@@ -483,10 +516,15 @@ describe('collectTenkos', () => {
       }),
     }], DATE)
     expect(items).toEqual([
-      { key: 'e1/2026-12-06T20:01:00Z', time: '05:01', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務前', method: '対面点呼', drunk: '無', manager: '管理者A' },
-      { key: 'e1/2026-12-07T04:56:00Z', time: '13:56', crew: '山田', vehicle: '札幌 100 あ 1234', kind: 'その他', method: '対面点呼', drunk: '無', manager: '管理者A' },
-      { key: 'e1/2026-12-07T10:00:00Z', time: '19:00', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務後', method: EMPTY, drunk: '有 (0.30)', manager: EMPTY },
+      { key: 't-2026-12-06T20:01:00Z', id: 't-2026-12-06T20:01:00Z', time: '05:01', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務前', method: '対面点呼', drunk: '無', manager: '管理者A' },
+      { key: 't-2026-12-07T04:56:00Z', id: 't-2026-12-07T04:56:00Z', time: '13:56', crew: '山田', vehicle: '札幌 100 あ 1234', kind: 'その他', method: '対面点呼', drunk: '無', manager: '管理者A' },
+      { key: 't-2026-12-07T10:00:00Z', id: 't-2026-12-07T10:00:00Z', time: '19:00', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務後', method: EMPTY, drunk: '有 (0.30)', manager: EMPTY },
     ])
+  })
+
+  it('IT 点呼の方法は「対面」と出す', () => {
+    const items = collectTenkos([{ vehicle: '', row: row({ pre: tenko({ tenko_method: 'IT点呼' }) }) }], DATE)
+    expect(items.map(i => i.method)).toEqual(['対面'])
   })
 
   it('others が無ければ normal を「その他」に', () => {
@@ -501,7 +539,7 @@ describe('collectTenkos', () => {
       { vehicle: 'B 号', row: shared },
       { vehicle: 'B 号', row: shared },
       { vehicle: '', row: shared },
-      { vehicle: 'A 号', row: row({ employee_id: 'e2', name: '鈴木', pre: tenko() }) },
+      { vehicle: 'A 号', row: row({ employee_id: 'e2', name: '鈴木', pre: tenko({ id: 't-e2' }) }) },
     ], DATE)
     expect(items.map(i => [i.crew, i.vehicle])).toEqual([['山田', 'A 号 / B 号'], ['鈴木', 'A 号']])
   })
@@ -546,7 +584,7 @@ describe('midTenkos', () => {
 describe('vehicleBookRows', () => {
   it('運行の無い車両は乗務員を空にした車両だけの 1 行 (点呼の欄は全部空欄)', () => {
     expect(vehicleBookRows(vehicle(), DATE)).toEqual([
-      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '' },
+      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '', slots: null },
     ])
   })
 
@@ -625,6 +663,7 @@ describe('buildBookView', () => {
       mid: [BLANK],
       post: [BLANK],
       othersLabel: '',
+      slots: null,
       reason: 'デジタコの運行なし',
     }])
     expect(view.unplacedNotice).toBe('営業所が決まらない車両が 2 台あります (営業所の対応表を登録してください)')
@@ -632,5 +671,199 @@ describe('buildBookView', () => {
 
   it('空の日', () => {
     expect(buildBookView(book(), DATE)).toEqual({ offices: [], unassigned: [], unassignedTenkos: [], unplacedNotice: null })
+  })
+})
+
+function link(over: Partial<LinkInfo> = {}): LinkInfo {
+  return {
+    source_vehicle_cd: '0201',
+    source_unko_no: 'U9',
+    reason: '乗り換え',
+    changed_by_name: '本田',
+    created_at: '2026-12-08T01:00:00Z',
+    ...over,
+  }
+}
+
+function op(unko_no: string) {
+  return { unko_no, garage_out_at: null, garage_in_at: null, departure_at: null, return_at: null }
+}
+
+describe('previousLabel / LINK_KINDS', () => {
+  it('欄の文字、空なら「空欄」', () => {
+    expect(previousLabel('7:05')).toBe('7:05')
+    expect(previousLabel('')).toBe('空欄')
+  })
+
+  it('欄の並びと名前', () => {
+    expect(LINK_KINDS).toEqual(['pre', 'post'])
+    expect(LINK_KIND_LABELS).toEqual({ pre: '乗務前', post: '乗務後' })
+  })
+})
+
+describe('vehicleNumber', () => {
+  it('末尾の数字 4 桁 (ハイフン区切りもつなぐ)', () => {
+    expect(vehicleNumber('札幌 100 あ 3834')).toBe('3834')
+    expect(vehicleNumber('札幌100か38-34')).toBe('3834')
+    expect(vehicleNumber('3834 号車')).toBe('3834')
+    expect(vehicleNumber('123456')).toBe('3456')
+  })
+
+  it('4 桁に満たない・数字が無ければ車両名のまま', () => {
+    expect(vehicleNumber('2 号車')).toBe('2 号車')
+    expect(vehicleNumber('トレーラー')).toBe('トレーラー')
+  })
+})
+
+describe('linkNote', () => {
+  it('印・車番・欄・元の車番・時刻・理由', () => {
+    expect(linkNote('※1', '札幌 100 あ 3834', 'pre', '札幌 100 あ 3829', '7:05', '乗り換え'))
+      .toBe('※1 3834 乗務前: 3829 の 7:05 の点呼を参照 (理由: 乗り換え)')
+  })
+
+  it('元の車両が分からなければ「—」', () => {
+    expect(linkNote('※2', '3834', 'post', null, '19:00', 'x')).toBe('※2 3834 乗務後: — の 19:00 の点呼を参照 (理由: x)')
+  })
+})
+
+describe('crewSlots', () => {
+  it('一番星だけの行・運行NO の無い行は null', () => {
+    expect(crewSlots(crew({ operations: [op('U1')] }), DATE)).toBeNull()
+    expect(crewSlots(crew({ source: 'dtako' }), DATE)).toBeNull()
+  })
+
+  it('デジタコの行: 空欄なら借りられる (前の値は「空欄」)、点呼があれば借りられない (前の値は時刻)', () => {
+    const slots = crewSlots(crew({ source: 'dtako', operations: [op('U1')], pre: tenko() }), DATE)
+    expect(slots).toEqual({
+      pre: { kind: 'pre', unkoNo: 'U1', employeeId: 'e1', link: null, mark: '', canBorrow: false, previousLabel: '7:05' },
+      post: { kind: 'post', unkoNo: 'U1', employeeId: 'e1', link: null, mark: '', canBorrow: true, previousLabel: '空欄' },
+    })
+  })
+
+  it('借りた欄は記録を持ち、借りられない', () => {
+    const l = link()
+    const slots = crewSlots(crew({ source: 'dtako', operations: [op('U1')], post: tenko(), post_link: l }), DATE)
+    expect(slots!.post.link).toBe(l)
+    expect(slots!.post.canBorrow).toBe(false)
+    expect(slots!.pre.link).toBeNull()
+  })
+})
+
+describe('markLinks / buildBookView の備考', () => {
+  it('営業所の表の中で上から順 (同じ行は乗務前→乗務後) に ※ の通し番号、備考を 1 行ずつ', () => {
+    const view = buildBookView(book({
+      offices: [{
+        office_id: 'o1',
+        office_name: '本社',
+        company_name: null,
+        vehicles: [
+          vehicle({
+            vehicle_cd: '0101',
+            vehicle_name: '札幌 100 あ 3834',
+            crews: [crew({
+              source: 'dtako',
+              operations: [op('U1')],
+              pre: tenko(),
+              pre_link: link({ reason: '理由A' }),
+              post: tenko({ recorded_at: '2026-12-07T10:00:00Z' }),
+              post_link: link({ source_vehicle_cd: null, reason: '理由B' }),
+            })],
+          }),
+          vehicle({ vehicle_cd: '0102', vehicle_name: '札幌 100 あ 5555', crews: [crew({ employee_id: 'e2', source: 'dtako', operations: [op('U2')] })] }),
+        ],
+      }, {
+        office_id: 'o2',
+        office_name: '北九州',
+        company_name: null,
+        vehicles: [
+          vehicle({ vehicle_cd: '0201', vehicle_name: '北九州 100 あ 3829' }),
+          vehicle({
+            vehicle_cd: '0202',
+            vehicle_name: '北九州 100 あ 7777',
+            crews: [crew({ source: 'dtako', operations: [op('U3')], pre: tenko(), pre_link: link({ source_vehicle_cd: '9999', reason: '理由C' }) })],
+          }),
+        ],
+      }],
+    }), DATE)
+    const [o1, o2] = view.offices
+    expect(o1!.notes).toEqual([
+      '※1 3834 乗務前: 3829 の 7:05 の点呼を参照 (理由: 理由A)',
+      '※2 3834 乗務後: — の 19:00 の点呼を参照 (理由: 理由B)',
+    ])
+    expect(o1!.rows.map(r => [r.slots?.pre.mark, r.slots?.post.mark])).toEqual([['※1', '※2'], ['', '']])
+    expect(o1!.rows[1]!.slots!.pre.canBorrow).toBe(true)
+    // 番号は営業所ごとに 1 から。元の車両がどの営業所にも無ければ「—」
+    expect(o2!.notes).toEqual(['※1 7777 乗務前: — の 7:05 の点呼を参照 (理由: 理由C)'])
+  })
+
+  it('借りた欄が無ければ備考は空', () => {
+    expect(markLinks([], new Map())).toEqual([])
+  })
+})
+
+function dtakoOp(unko_no: string, garage_out_at: string | null, garage_in_at: string | null) {
+  return { unko_no, garage_out_at, garage_in_at, departure_at: null, return_at: null }
+}
+
+describe('formatDtakoBookTime', () => {
+  it('壁時計のまま「H:MM」、日が違えば日付つき、無ければ「—」', () => {
+    expect(formatDtakoBookTime('2026-12-07T04:18:00Z', DATE)).toBe('4:18')
+    expect(formatDtakoBookTime('2026-12-07T16:49:00Z', DATE)).toBe('16:49')
+    expect(formatDtakoBookTime('2026-12-08T03:10:00Z', DATE)).toBe('12/08 3:10')
+    expect(formatDtakoBookTime(null, DATE)).toBe(EMPTY)
+  })
+})
+
+describe('dtakoShiftNotes', () => {
+  it('同じ乗務員のデジタコの行が 2 行以上なら、出庫の順に車番と出庫〜帰庫を 1 行に', () => {
+    const notes = dtakoShiftNotes([
+      vehicle({
+        vehicle_cd: '0101',
+        vehicle_name: '札幌 100 あ 1926',
+        crews: [
+          crew({ name: '岸上 勝吉', source: 'dtako', operations: [dtakoOp('U2', '2026-12-07T16:50:00Z', '2026-12-07T16:51:00Z')] }),
+          crew({ name: '岸上 勝吉', source: 'dtako', operations: [dtakoOp('U1', '2026-12-07T04:18:00Z', '2026-12-07T16:49:00Z')] }),
+          // 一番星だけの行は数えない
+          crew({ name: '岸上 勝吉', source: 'ichiban' }),
+        ],
+      }),
+      vehicle({
+        vehicle_cd: '0102',
+        vehicle_name: '札幌 100 あ 5555',
+        crews: [
+          crew({ employee_id: 'e2', name: '鈴木', source: 'dtako', operations: [dtakoOp('U3', null, null)] }),
+          crew({ employee_id: 'e2', name: '鈴木', source: 'dtako', operations: [dtakoOp('U4', '2026-12-08T03:10:00Z', null)] }),
+          crew({ employee_id: 'e2', name: '鈴木', source: 'dtako', operations: [dtakoOp('U5', '2026-12-06T22:00:00Z', '2026-12-07T01:00:00Z')] }),
+          // 運行の無いデジタコの行は数えない
+          crew({ employee_id: 'e2', name: '鈴木', source: 'dtako' }),
+          crew({ employee_id: 'e3', name: '佐藤', source: 'dtako', operations: [dtakoOp('U6', '2026-12-07T05:00:00Z', null)] }),
+        ],
+      }),
+    ], DATE)
+    expect(notes).toEqual([
+      '岸上 勝吉: デジタコ 1926 4:18〜16:49 / 1926 16:50〜16:51',
+      '鈴木: デジタコ 5555 12/06 22:00〜1:00 / 5555 12/08 3:10〜 / 5555 —〜',
+    ])
+  })
+
+  it('buildBookView の備考は ※ の行の後にデジタコの行', () => {
+    const view = buildBookView(book({
+      offices: [{
+        office_id: 'o1',
+        office_name: '本社',
+        company_name: null,
+        vehicles: [vehicle({
+          vehicle_name: '札幌 100 あ 1926',
+          crews: [
+            crew({ source: 'dtako', operations: [dtakoOp('U1', '2026-12-07T04:18:00Z', '2026-12-07T16:49:00Z')], pre: tenko(), pre_link: link({ source_vehicle_cd: null }) }),
+            crew({ source: 'dtako', operations: [dtakoOp('U2', '2026-12-07T16:50:00Z', '2026-12-07T16:51:00Z')] }),
+          ],
+        })],
+      }],
+    }), DATE)
+    expect(view.offices[0]!.notes).toEqual([
+      '※1 1926 乗務前: — の 7:05 の点呼を参照 (理由: 乗り換え)',
+      '山田: デジタコ 1926 4:18〜16:49 / 1926 16:50〜16:51',
+    ])
   })
 })

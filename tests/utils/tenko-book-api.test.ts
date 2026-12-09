@@ -138,6 +138,32 @@ describe('vehicle-book / office-sources', () => {
     }])
   })
 
+  it('postTenkoLink は /tenko-links に POST', async () => {
+    const { fetcher, calls } = fakeFetcher({})
+    const body = {
+      work_date: '2026-12-07',
+      unko_no: 'U1',
+      employee_id: 'e1',
+      kind: 'pre' as const,
+      tenko_record_id: 't1',
+      reason: '乗り換え',
+      previous_label: '空欄',
+      changed_by_name: '本田',
+    }
+    await expect(createTenkoBookApi(fetcher).postTenkoLink(body)).resolves.toBeUndefined()
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/tenko-links', options: { method: 'POST', body } }])
+  })
+
+  it('tenkoLinks は日付・運行NO・乗務員で /tenko-links を叩き links を返す', async () => {
+    const links = [{ kind: 'pre' }]
+    const { fetcher, calls } = fakeFetcher({ links })
+    await expect(createTenkoBookApi(fetcher).tenkoLinks('2026-12-07', 'U1', 'e1')).resolves.toEqual(links)
+    expect(calls).toEqual([{
+      url: '/api/proxy/api/tenko-book/tenko-links',
+      options: { query: { date: '2026-12-07', unko_no: 'U1', employee_id: 'e1' } },
+    }])
+  })
+
   it('officeSourceUrl はコードを path 用に encode する', () => {
     expect(officeSourceUrl('dtako_office', 'a/b c')).toBe('/api/proxy/api/tenko-book/office-sources/dtako_office/a%2Fb%20c')
   })

@@ -1,10 +1,54 @@
 <script setup lang="ts">
-import { bookDateLabel, buildBookView, type TenkoListItem } from '~/utils/tenko-book-table'
+import { filterByOffice, unplacedNoticeFor } from '~/utils/office-filter'
+import {
+  LINK_KIND_LABELS,
+  bookDateLabel,
+  buildBookView,
+  vehicleNumber,
+  type BookRow,
+  type BookSlot,
+  type LinkKind,
+  type TenkoListItem,
+} from '~/utils/tenko-book-table'
+import { borrowCandidates } from '~/utils/tenko-links'
 
-// 1 日分の点呼簿 (大石運輸倉庫の「点呼記録簿」の様式。営業所ごとの車両 + 所属未確定)
+// 1 日分の点呼簿 (大石運輸倉庫の「点呼記録簿」の様式。営業所ごとの車両 + 所属未確定)。営業所で絞れる
 const { date, book, loading, error, load, move } = useVehicleBook()
-const view = computed(() => (book.value ? buildBookView(book.value, date.value) : null))
+const { office, options: officeItems } = useOfficeFilter(book)
+const view = computed(() => {
+  if (!book.value) return null
+  const all = buildBookView(book.value, date.value)
+  return { ...filterByOffice(all, office.value), unplacedNotice: unplacedNoticeFor(all.unplacedNotice, office.value) }
+})
 const dateLabel = computed(() => bookDateLabel(date.value))
+
+// 空欄に点呼を借りる / 借りた欄の履歴とやめる のモーダル
+const borrowOpen = ref(false)
+const historyOpen = ref(false)
+const linkSlot = ref<BookSlot | null>(null)
+const linkTitle = ref('')
+const candidates = ref<TenkoListItem[]>([])
+
+function slotTitle(row: BookRow, kind: LinkKind): string {
+  return `${vehicleNumber(row.vehicle)} ${row.crew} の${LINK_KIND_LABELS[kind]}点呼`
+}
+
+function openBorrow(officeKey: string, row: BookRow, kind: LinkKind) {
+  const slot = row.slots?.[kind]
+  if (!slot || !book.value) return
+  linkSlot.value = slot
+  linkTitle.value = `${slotTitle(row, kind)}に点呼を借りる`
+  candidates.value = borrowCandidates(book.value, officeKey, slot.employeeId, date.value)
+  borrowOpen.value = true
+}
+
+function openHistory(row: BookRow, kind: LinkKind) {
+  const slot = row.slots?.[kind]
+  if (!slot) return
+  linkSlot.value = slot
+  linkTitle.value = `${slotTitle(row, kind)} ${slot.mark} の履歴`
+  historyOpen.value = true
+}
 
 // 点呼一覧のモーダル
 const listOpen = ref(false)
@@ -31,6 +75,7 @@ function print() {
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <DayPicker v-model="date" :loading="loading" @move="move" @reload="load" />
+        <USelect v-model="office" :items="officeItems" aria-label="営業所" class="min-w-48" />
         <UButton label="印刷" icon="i-lucide-printer" color="neutral" variant="outline" :disabled="!view" @click="print" />
       </div>
     </div>
@@ -57,7 +102,10 @@ function print() {
           :company-name="o.companyName"
           :office-name="o.officeName"
           :date-label="dateLabel"
+          :notes="o.notes"
           @others="openList(o.heading, o.tenkos)"
+          @borrow="(row, kind) => openBorrow(o.key, row, kind)"
+          @history="openHistory"
         >
           <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(o.heading, o.tenkos)" />
         </BookTable>
@@ -82,5 +130,7 @@ function print() {
     </template>
 
     <TenkoListModal v-model:open="listOpen" :title="listTitle" :items="listItems" />
+    <BorrowTenkoModal v-model:open="borrowOpen" :title="linkTitle" :target="linkSlot" :date="date" :candidates="candidates" @saved="load" />
+    <TenkoLinkHistoryModal v-model:open="historyOpen" :title="linkTitle" :target="linkSlot" :date="date" @saved="load" />
   </div>
 </template>

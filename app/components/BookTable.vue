@@ -6,7 +6,10 @@ import {
   cellText,
   phaseSpan,
   type BookRow,
+  type BookSlot,
   type BookUnassignedRow,
+  type LinkKind,
+  type PhaseKey,
 } from '~/utils/tenko-book-table'
 
 // 大石運輸倉庫の「点呼記録簿」1 枚 (営業所 1 つ分、または所属未確定)。
@@ -19,11 +22,31 @@ const props = defineProps<{
   dateLabel: string
   /** 所属未確定の表 (理由の列を末尾に足す) */
   unassigned?: boolean
+  /** 表の下の備考 (1 要素 = 1 行。無ければ出さない) */
+  notes?: string[]
 }>()
 const emit = defineEmits<{
   /** 「他 N 件」が押された (点呼一覧を開く) */
   others: []
+  /** 空欄の「借りる」が押された */
+  borrow: [row: BookRow, kind: LinkKind]
+  /** 借りた欄の印 (※1) が押された (履歴とやめる) */
+  history: [row: BookRow, kind: LinkKind]
 }>()
+
+/** 乗務前・乗務後の点呼時刻の欄の、手で借りる材料 (中間・デジタコでない行は null) */
+function slotOf(row: BookRow, key: PhaseKey, column: string): BookSlot | null {
+  if (column !== 'time' || key === 'mid') return null
+  return row.slots?.[key] ?? null
+}
+
+function openBorrow(row: BookRow, key: PhaseKey) {
+  if (key !== 'mid') emit('borrow', row, key)
+}
+
+function openHistory(row: BookRow, key: PhaseKey) {
+  if (key !== 'mid') emit('history', row, key)
+}
 
 function reasonOf(row: BookRow | BookUnassignedRow): string {
   return 'reason' in row ? row.reason : ''
@@ -144,7 +167,26 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
                   <div v-for="(c, i) in row[p.key]" :key="i"><ChoiceMarks :choices="c.method" /></div>
                 </td>
                 <td v-else :class="td">
-                  <div v-for="(c, i) in row[p.key]" :key="i" class="min-h-[1.5em]">{{ cellText(c, col) }}</div>
+                  <div v-for="(c, i) in row[p.key]" :key="i" class="min-h-[1.5em]">
+                    {{ cellText(c, col) }}
+                    <button
+                      v-if="slotOf(row, p.key, col)?.mark"
+                      type="button"
+                      class="book-mark ml-0.5 text-(--ui-primary) underline print:text-inherit print:no-underline"
+                      @click="openHistory(row, p.key)"
+                    >
+                      {{ slotOf(row, p.key, col)?.mark }}
+                    </button>
+                    <UButton
+                      v-else-if="slotOf(row, p.key, col)?.canBorrow"
+                      label="借りる"
+                      size="xs"
+                      color="neutral"
+                      variant="outline"
+                      class="print:hidden"
+                      @click="openBorrow(row, p.key)"
+                    />
+                  </div>
                 </td>
               </template>
             </template>
@@ -152,6 +194,11 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div v-if="props.notes && props.notes.length" class="book-notes text-xs">
+      <div class="font-bold">備考</div>
+      <div v-for="n in props.notes" :key="n">{{ n }}</div>
     </div>
   </div>
 </template>

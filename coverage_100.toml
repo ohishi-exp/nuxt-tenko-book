@@ -23,3 +23,11 @@ branches = true
 [[files]]
 path = "app/utils/operations-table.ts"
 branches = true
+
+[[files]]
+path = "app/utils/tenko-links.ts"
+branches = true
+
+[[files]]
+path = "app/utils/office-filter.ts"
+branches = true
