@@ -2,22 +2,16 @@
  * 点呼簿の画面が叩く API の型と呼び出しをここに集約する。
  *
  * - `/api/tenko-book/*` は rust-tenko-book-worker (auth-worker `/alc-proxy` 経由)
- * - `/api/tenko/records` は alc-tenko-worker (同じ proxy で振り分け済み)
  *
  * 画面からは `/api/proxy/api/...` を叩く (server/api/proxy が auth-worker に渡す)。
  * fetch の実体は引数で受ける (画面は $fetch、テストは偽物)。
  */
 
-import { jstDayRange, type TenkoRecord, type TenkoRecordsResponse } from './tenko-book-table'
+import type { Book } from './tenko-book-table'
+import type { OfficeSources, SourceKind } from './office-sources'
 
 export const API_BASE = '/api/proxy/api'
 export const TENKO_BOOK_BASE = `${API_BASE}/tenko-book`
-/** 点呼記録の一覧 (alc-tenko-worker `GET /tenko/records`) */
-export const TENKO_RECORDS_URL = `${API_BASE}/tenko/records`
-
-/** worker の 1 ページの件数の上限 (alc-tenko-worker models.rs `paging`: 既定 50・上限 100) */
-export const RECORDS_PER_PAGE = 100
-
 /** `GET /api/tenko-book/health` */
 export interface Health {
   ok: boolean
@@ -90,19 +84,28 @@ export function createTenkoBookApi(fetcher: Fetcher) {
     me(): Promise<Me> {
       return fetcher<Me>(`${TENKO_BOOK_BASE}/me`)
     },
-    /** JST の 1 日 (YYYY-MM-DD) の点呼記録を全部 (1 ページ 100 件の上限を超えればページを回す) */
-    async dayRecords(date: string): Promise<TenkoRecord[]> {
-      const range = jstDayRange(date)
-      const all: TenkoRecord[] = []
-      for (let page = 1; ; page++) {
-        const res = await fetcher<TenkoRecordsResponse>(TENKO_RECORDS_URL, {
-          query: { ...range, page, per_page: RECORDS_PER_PAGE },
-        })
-        all.push(...res.records)
-        if (res.records.length === 0 || all.length >= res.total) return all
-      }
+    /** 1 日分の点呼簿 (営業所ごと + 所属未確定)。date は JST の YYYY-MM-DD */
+    book(date: string): Promise<Book> {
+      return fetcher<Book>(`${TENKO_BOOK_BASE}/book`, { query: { date } })
+    },
+    /** 営業所の対応表と選択肢 */
+    officeSources(): Promise<OfficeSources> {
+      return fetcher<OfficeSources>(`${TENKO_BOOK_BASE}/office-sources`)
+    },
+    /** 対応表の 1 件を登録・変更する */
+    async putOfficeSource(source: SourceKind, code: string, officeId: string): Promise<void> {
+      await fetcher(officeSourceUrl(source, code), { method: 'PUT', body: { office_id: officeId } })
+    },
+    /** 対応表の 1 件を消す (未設定に戻す) */
+    async deleteOfficeSource(source: SourceKind, code: string): Promise<void> {
+      await fetcher(officeSourceUrl(source, code), { method: 'DELETE' })
     },
   }
+}
+
+/** 対応表の 1 件の URL (code は path に入るので encode する) */
+export function officeSourceUrl(source: SourceKind, code: string): string {
+  return `${TENKO_BOOK_BASE}/office-sources/${source}/${encodeURIComponent(code)}`
 }
 
 export type TenkoBookApi = ReturnType<typeof createTenkoBookApi>

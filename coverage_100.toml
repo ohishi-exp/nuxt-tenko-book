@@ -15,3 +15,7 @@ branches = true
 [[files]]
 path = "app/utils/tenko-book-table.ts"
 branches = true
+
+[[files]]
+path = "app/utils/office-sources.ts"
+branches = true
