@@ -168,6 +168,9 @@ function print() {
 
 // 毎朝 7 時のメールの見本 (表示中の日)
 const mailPreviewOpen = ref(false)
+
+// 「？」: 編集のしかたの手引き
+const helpOpen = ref(false)
 </script>
 
 <template>
@@ -191,6 +194,7 @@ const mailPreviewOpen = ref(false)
         <UButton label="印刷" icon="i-lucide-printer" color="neutral" variant="outline" :disabled="!view" @click="print" />
         <UCheckbox v-model="printManualColor" label="手書きの欄に色を付けて印刷" />
         <UButton label="メールの見本" icon="i-lucide-mail" color="neutral" variant="outline" @click="mailPreviewOpen = true" />
+        <UButton icon="i-lucide-circle-help" color="neutral" variant="outline" aria-label="編集のしかた" title="編集のしかた" @click="helpOpen = true" />
       </div>
     </div>
 
@@ -263,5 +267,6 @@ const mailPreviewOpen = ref(false)
     <TenkoLinkHistoryModal v-model:open="historyOpen" :title="linkTitle" :target="linkSlot" :date="date" @saved="load" />
     <MailPreviewModal v-model:open="mailPreviewOpen" :date="date" />
     <MergeRowsModal v-model:open="mergeOpen" :title="mergeModalTitle" :actions="mergeActions" :date="date" @saved="load" />
+    <HelpModal v-model:open="helpOpen" />
   </div>
 </template>

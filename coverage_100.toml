@@ -47,3 +47,7 @@ branches = true
 [[files]]
 path = "app/utils/mail-recipients.ts"
 branches = true
+
+[[files]]
+path = "app/utils/help.ts"
+branches = true
