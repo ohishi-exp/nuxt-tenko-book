@@ -410,7 +410,7 @@ export function entryHistoryItems(entries: EntryHistory[]): EntryHistoryItem[] {
     }))
 }
 
-/** 運行をまとめる / 分けるモーダルの見出し (「3829 花田 和夫 の運行状況 ※2」) */
+/** 運行をまとめる / 分けるモーダルの見出し (「3829 大石 一郎 の運行状況 ※2」) */
 export function mergeTitle(row: BookRow): string {
   return [vehicleNumber(row.vehicle), row.crew, `の運行状況 ${row.tripsMark}`].filter(Boolean).join(' ')
 }
