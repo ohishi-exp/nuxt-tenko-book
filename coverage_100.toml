@@ -51,3 +51,7 @@ branches = true
 [[files]]
 path = "app/utils/help.ts"
 branches = true
+
+[[files]]
+path = "app/utils/manager-gate.ts"
+branches = true

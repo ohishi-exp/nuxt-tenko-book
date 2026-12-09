@@ -25,10 +25,21 @@ export interface Health {
   ok: boolean
 }
 
-/** `GET /api/tenko-book/me` (ログイン中の人) */
+/** `GET /api/tenko-book/me` の結び付いた社員 (role は manager / admin などの役割) */
+export interface MeEmployee {
+  name: string
+  role: string[]
+}
+
+/**
+ * `GET /api/tenko-book/me` (ログイン中の人)。
+ * `allowed` は点呼簿を開けるか (運行管理者だけ。無い古い worker は開けるとみなす)
+ */
 export interface Me {
   tenant_id: string
   email: string
+  allowed?: boolean
+  employee?: MeEmployee | null
 }
 
 export interface FetchOptions {
@@ -55,11 +66,14 @@ export interface AuthedFetcherDeps {
   clearAuth: () => void
   /** 401 のとき /login へ戻す */
   toLogin: () => unknown
+  /** 403 `not_manager` (運行管理者でない) のとき。どの口でも同じ「開けません」を出すため */
+  onNotManager?: () => void
   request: RequestFn
 }
 
 /**
  * JWT を Bearer で載せ、401 なら認証状態を捨てて /login へ戻してからエラーを投げ直す fetcher。
+ * 403 `not_manager` なら `onNotManager` を呼んでから投げ直す。
  */
 export function createAuthedFetcher(deps: AuthedFetcherDeps): Fetcher {
   return async <T>(url: string, options: FetchOptions = {}) => {
@@ -78,6 +92,9 @@ export function createAuthedFetcher(deps: AuthedFetcherDeps): Fetcher {
       if (errorStatus(e) === 401) {
         deps.clearAuth()
         await deps.toLogin()
+      }
+      else if (isNotManagerError(e)) {
+        deps.onNotManager?.()
       }
       throw e
     }
@@ -184,4 +201,9 @@ export function errorStatus(e: unknown): number | undefined {
   if (!e || typeof e !== 'object') return undefined
   const f = e as { status?: number, statusCode?: number }
   return f.status ?? f.statusCode
+}
+
+/** worker の 403 `{"error":"not_manager"}` (運行管理者でない) か */
+export function isNotManagerError(e: unknown): boolean {
+  return errorStatus(e) === 403 && (e as { data?: { error?: unknown } }).data?.error === 'not_manager'
 }

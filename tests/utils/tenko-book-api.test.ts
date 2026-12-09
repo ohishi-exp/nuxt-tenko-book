@@ -7,6 +7,7 @@ import {
   createAuthedFetcher,
   createTenkoBookApi,
   errorStatus,
+  isNotManagerError,
   officeSourceUrl,
   type AuthedFetcherDeps,
   type Fetcher,
@@ -56,6 +57,17 @@ describe('errorStatus', () => {
   })
 })
 
+describe('isNotManagerError', () => {
+  it('403 で error が not_manager のときだけ', () => {
+    expect(isNotManagerError({ status: 403, data: { error: 'not_manager' } })).toBe(true)
+    expect(isNotManagerError({ statusCode: 403, data: { error: 'not_manager' } })).toBe(true)
+    expect(isNotManagerError({ status: 403, data: { error: 'forbidden' } })).toBe(false)
+    expect(isNotManagerError({ status: 403 })).toBe(false)
+    expect(isNotManagerError({ status: 400, data: { error: 'not_manager' } })).toBe(false)
+    expect(isNotManagerError(null)).toBe(false)
+  })
+})
+
 describe('createAuthedFetcher', () => {
   function deps(over: Partial<AuthedFetcherDeps> = {}) {
     const d = {
@@ -96,6 +108,29 @@ describe('createAuthedFetcher', () => {
     await expect(createAuthedFetcher(d)('/u')).rejects.toBe(err)
     expect(d.clearAuth).toHaveBeenCalledOnce()
     expect(d.toLogin).toHaveBeenCalledOnce()
+  })
+
+  it('403 not_manager なら onNotManager を呼んで投げ直す (/login へは戻さない)', async () => {
+    const err = { status: 403, data: { error: 'not_manager' } }
+    const onNotManager = vi.fn()
+    const d = deps({ request: vi.fn(async () => { throw err }), onNotManager })
+    await expect(createAuthedFetcher(d)('/u')).rejects.toBe(err)
+    expect(onNotManager).toHaveBeenCalledOnce()
+    expect(d.toLogin).not.toHaveBeenCalled()
+  })
+
+  it('403 not_manager で onNotManager が無くても投げ直す', async () => {
+    const err = { status: 403, data: { error: 'not_manager' } }
+    const d = deps({ request: vi.fn(async () => { throw err }) })
+    await expect(createAuthedFetcher(d)('/u')).rejects.toBe(err)
+  })
+
+  it('ほかの 403 では onNotManager を呼ばない', async () => {
+    const err = { status: 403, data: { error: 'forbidden' } }
+    const onNotManager = vi.fn()
+    const d = deps({ request: vi.fn(async () => { throw err }), onNotManager })
+    await expect(createAuthedFetcher(d)('/u')).rejects.toBe(err)
+    expect(onNotManager).not.toHaveBeenCalled()
   })
 
   it('401 以外は /login へ戻さずに投げ直す', async () => {
