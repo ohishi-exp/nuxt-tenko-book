@@ -904,6 +904,17 @@ describe('dtakoShift / dtakoShiftNote', () => {
     expect(dtakoShiftNote('※2', { ...s, out: '2026-12-08T03:10:00Z', in: null }, DATE)).toBe('※2 岸上 勝吉: デジタコ 1926 12/08 3:10〜')
     expect(dtakoShiftNote('※3', { ...s, out: null, in: null }, DATE)).toBe('※3 岸上 勝吉: デジタコ 1926 —〜')
   })
+
+  it('出庫か帰庫のどちらかが点呼簿の日と違えば両方に日付 (両方その日なら時刻だけ)', () => {
+    const s = { employeeId: 'e1', name: '花田 和夫', vehicle: '札幌 100 あ 3829', out: '2026-12-07T13:08:00Z', in: '2026-12-07T13:27:00Z' }
+    expect(dtakoShiftNote('※1', s, DATE)).toBe('※1 花田 和夫: デジタコ 3829 13:08〜13:27')
+    // 出庫だけ前の日
+    expect(dtakoShiftNote('※1', { ...s, out: '2026-12-05T13:38:00Z', in: '2026-12-07T12:37:00Z' }, DATE))
+      .toBe('※1 花田 和夫: デジタコ 3829 12/05 13:38〜12/07 12:37')
+    // 帰庫だけ次の日
+    expect(dtakoShiftNote('※2', { ...s, out: '2026-12-07T22:10:00Z', in: '2026-12-08T03:05:00Z' }, DATE))
+      .toBe('※2 花田 和夫: デジタコ 3829 12/07 22:10〜12/08 3:05')
+  })
 })
 
 describe('markRows (同じ乗務員のデジタコの行が 2 行以上)', () => {
