@@ -130,6 +130,10 @@ describe('linkErrorMessage', () => {
     expect(linkErrorMessage({ status: 403 })).toBe('この操作は運行管理者だけができます')
   })
 
+  it('403 not_manager は開けない理由', () => {
+    expect(linkErrorMessage({ status: 403, data: { error: 'not_manager' } })).toBe('点呼簿を開けるのは運行管理者だけです')
+  })
+
   it('400 は worker の error を日本語に (知らない・無ければ一般の文)', () => {
     expect(linkErrorMessage({ status: 400, data: { error: 'employee_mismatch' } })).toBe('選んだ点呼は別の乗務員のものです')
     expect(linkErrorMessage({ statusCode: 400, data: { error: 'invalid_reason' } })).toBe(LINK_ERROR_MESSAGES.invalid_reason)

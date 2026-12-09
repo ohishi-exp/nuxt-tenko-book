@@ -6,7 +6,8 @@
  * - 欄の印 (※1) と備考は `tenko-book-table.ts` の `markRows`
  */
 
-import { errorStatus } from './tenko-book-api'
+import { errorStatus, isNotManagerError } from './tenko-book-api'
+import { NOT_MANAGER_TITLE } from './manager-gate'
 import {
   EMPTY,
   collectTenkos,
@@ -145,9 +146,10 @@ export const LINK_ERROR_MESSAGES: Record<string, string> = {
 export const SAVE_FAILED = '保存できませんでした。時間をおいてやり直してください'
 export const HISTORY_FAILED = '履歴を取れませんでした。時間をおいてやり直してください'
 
-/** 保存・履歴の取得に失敗したときの文言 (403 は権限、400 は理由を日本語で、それ以外は fallback) */
+/** 保存・履歴の取得に失敗したときの文言 (403 は権限 (`not_manager` は開けない理由)、400 は理由を日本語で、それ以外は fallback) */
 export function linkErrorMessage(e: unknown, fallback: string = SAVE_FAILED): string {
   const status = errorStatus(e)
+  if (isNotManagerError(e)) return NOT_MANAGER_TITLE
   if (status === 403) return 'この操作は運行管理者だけができます'
   if (status === 400) {
     const code = (e as { data?: { error?: unknown } }).data?.error
