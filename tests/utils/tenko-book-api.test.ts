@@ -1,12 +1,11 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   API_BASE,
-  RECORDS_PER_PAGE,
   TENKO_BOOK_BASE,
-  TENKO_RECORDS_URL,
   createAuthedFetcher,
   createTenkoBookApi,
   errorStatus,
+  officeSourceUrl,
   type AuthedFetcherDeps,
   type Fetcher,
 } from '~/utils/tenko-book-api'
@@ -106,40 +105,40 @@ describe('createAuthedFetcher', () => {
   })
 })
 
-describe('dayRecords', () => {
-  function pagedFetcher(pages: { records: { id: string }[], total: number }[]) {
-    const calls: { url: string, options: unknown }[] = []
-    const fetcher = vi.fn(async (url: string, options?: unknown) => {
-      calls.push({ url, options })
-      const p = pages[calls.length - 1]!
-      return { ...p, page: calls.length, per_page: RECORDS_PER_PAGE }
-    }) as unknown as Fetcher
-    return { fetcher, calls }
-  }
-  const range = { date_from: '2026-12-06T15:00:00.000Z', date_to: '2026-12-07T14:59:59.999Z' }
-
-  it('JST の 1 日を日時の形で渡し、1 ページで揃えば 1 回だけ叩く', async () => {
-    const { fetcher, calls } = pagedFetcher([{ records: [{ id: 'a' }], total: 1 }])
-    await expect(createTenkoBookApi(fetcher).dayRecords('2026-12-07')).resolves.toEqual([{ id: 'a' }])
-    expect(TENKO_RECORDS_URL).toBe('/api/proxy/api/tenko/records')
-    expect(calls).toEqual([{ url: TENKO_RECORDS_URL, options: { query: { ...range, page: 1, per_page: 100 } } }])
+describe('book / office-sources', () => {
+  it('book は /book に date を query で渡す', async () => {
+    const book = { date: '2026-12-07', offices: [], unassigned: [], ichiban: { ok: true, truncated: false } }
+    const { fetcher, calls } = fakeFetcher(book)
+    await expect(createTenkoBookApi(fetcher).book('2026-12-07')).resolves.toEqual(book)
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/book', options: { query: { date: '2026-12-07' } } }])
   })
 
-  it('total に届くまでページを回す', async () => {
-    const { fetcher, calls } = pagedFetcher([
-      { records: [{ id: 'a' }, { id: 'b' }], total: 3 },
-      { records: [{ id: 'c' }], total: 3 },
-    ])
-    await expect(createTenkoBookApi(fetcher).dayRecords('2026-12-07')).resolves.toEqual([{ id: 'a' }, { id: 'b' }, { id: 'c' }])
-    expect(calls.map(c => (c.options as { query: { page: number } }).query.page)).toEqual([1, 2])
+  it('officeSources は /office-sources を叩く', async () => {
+    const res = { offices: [], ichiban_depts: [], dtako_offices: [], sources: [], ichiban_ok: true }
+    const { fetcher, calls } = fakeFetcher(res)
+    await expect(createTenkoBookApi(fetcher).officeSources()).resolves.toEqual(res)
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/office-sources', options: undefined }])
   })
 
-  it('total に届かなくても空のページが来たら止める (途中で件数が減った等)', async () => {
-    const { fetcher, calls } = pagedFetcher([
-      { records: [{ id: 'a' }], total: 5 },
-      { records: [], total: 5 },
-    ])
-    await expect(createTenkoBookApi(fetcher).dayRecords('2026-12-07')).resolves.toEqual([{ id: 'a' }])
-    expect(calls).toHaveLength(2)
+  it('putOfficeSource は PUT で office_id を送る', async () => {
+    const { fetcher, calls } = fakeFetcher(null)
+    await expect(createTenkoBookApi(fetcher).putOfficeSource('ichiban_dept', '10', 'o1')).resolves.toBeUndefined()
+    expect(calls).toEqual([{
+      url: '/api/proxy/api/tenko-book/office-sources/ichiban_dept/10',
+      options: { method: 'PUT', body: { office_id: 'o1' } },
+    }])
+  })
+
+  it('deleteOfficeSource は DELETE', async () => {
+    const { fetcher, calls } = fakeFetcher(null)
+    await expect(createTenkoBookApi(fetcher).deleteOfficeSource('dtako_office', '3')).resolves.toBeUndefined()
+    expect(calls).toEqual([{
+      url: '/api/proxy/api/tenko-book/office-sources/dtako_office/3',
+      options: { method: 'DELETE' },
+    }])
+  })
+
+  it('officeSourceUrl はコードを path 用に encode する', () => {
+    expect(officeSourceUrl('dtako_office', 'a/b c')).toBe('/api/proxy/api/tenko-book/office-sources/dtako_office/a%2Fb%20c')
   })
 })

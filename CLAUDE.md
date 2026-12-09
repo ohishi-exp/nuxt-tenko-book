@@ -8,7 +8,8 @@
 - API は `$fetch('/api/proxy/api/...')` → `server/api/proxy` → auth-worker `/alc-proxy` (service binding `AUTH_WORKER`) → `/api/tenko-book/*` は rust-tenko-book-worker
 - 型と呼び出しは `app/utils/tenko-book-api.ts` に集約 (Bearer を載せ 401 で /login へ戻す `createAuthedFetcher` も)。画面は `useTenkoBookApi()` (`$fetch`・`navigateTo`・`useAuth` を渡すだけ)
 - 運行の型・時刻の表示・一覧取得の失敗文は `@ohishi-exp/dtako-kit` (nuxt-dtako-admin の `packages/dtako-kit`)。自動 import されないので明示 import
-- 画面: `/` は 1 日分の点呼簿の表 (`/api/tenko/records` を JST の 1 日でページを回して取り、`app/utils/tenko-book-table.ts` で 1 乗務員 1 行に組む)。行のキーは `employee_id` (= デジタコの `driver_id`)
+- 画面: `/` は 1 日分の点呼簿 (`/api/tenko-book/book?date=` 1 本を `app/utils/tenko-book-table.ts` で営業所ごとの表 + 所属未確定の表に組む。表は `app/components/BookTable.vue`)。行のキーは `employee_id` (= デジタコの `driver_id`)
+- `/office-sources` は営業所の対応表 (一番星の部門・デジタコの営業所 → 点呼の営業所)。組み立ては `app/utils/office-sources.ts`、選び直した行だけ PUT / DELETE
 
 ## テスト
 - 純粋な変換・検証は `app/utils/*.ts` に置き、`tests/utils/` で単体テスト → `coverage_100.toml` に登録 (100%)

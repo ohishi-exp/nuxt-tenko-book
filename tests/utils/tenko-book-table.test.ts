@@ -1,50 +1,62 @@
 import { describe, it, expect } from 'vitest'
 import {
   EMPTY,
-  buildBookTable,
+  REASON_LABELS,
+  buildBookView,
   formatAlcohol,
-  jstDayRange,
+  formatGarageTime,
+  formatTrips,
+  officeHeading,
+  reasonLabel,
   shiftDate,
+  toBookRow,
+  toCell,
   yesterdayJst,
-  type TenkoRecord,
+  type Book,
+  type Row,
+  type Tenko,
 } from '~/utils/tenko-book-table'
 
-function rec(over: Partial<TenkoRecord>): TenkoRecord {
+const DATE = '2026-12-07'
+
+function tenko(over: Partial<Tenko> = {}): Tenko {
   return {
-    id: 'r1',
-    employee_id: 'e1',
-    employee_name: '山田',
-    tenko_type: 'pre_operation',
+    recorded_at: '2026-12-06T22:05:00Z', // JST 12/07 07:05
     tenko_method: '対面点呼',
-    responsible_manager_name: '管理者A',
     alcohol_result: 'normal',
     alcohol_value: 0,
-    recorded_at: '2026-12-06T22:05:00Z', // JST 12/07 07:05
+    manager_name: '管理者A',
     ...over,
   }
 }
 
-describe('jstDayRange', () => {
-  it('JST の 1 日は前日 15:00Z から当日 14:59:59.999Z まで (worker は両端を含む)', () => {
-    expect(jstDayRange('2026-12-07')).toEqual({
-      date_from: '2026-12-06T15:00:00.000Z',
-      date_to: '2026-12-07T14:59:59.999Z',
-    })
-  })
+function row(over: Partial<Row> = {}): Row {
+  return {
+    employee_id: 'e1',
+    name: '山田',
+    driver_cd: '101',
+    pre: null,
+    post: null,
+    normal: null,
+    garage_out_at: null,
+    garage_in_at: null,
+    trips: [],
+    ...over,
+  }
+}
 
-  it('月・年をまたぐ', () => {
-    expect(jstDayRange('2027-01-01').date_from).toBe('2026-12-31T15:00:00.000Z')
-  })
-
-  it('日付の形でなければ投げる', () => {
-    expect(() => jstDayRange('2026/12/07')).toThrow('日付の形が違います')
-  })
-})
+function book(over: Partial<Book> = {}): Book {
+  return { date: DATE, offices: [], unassigned: [], ichiban: { ok: true, truncated: false }, ...over }
+}
 
 describe('shiftDate', () => {
   it('前日・翌日 (月をまたぐ)', () => {
     expect(shiftDate('2026-12-01', -1)).toBe('2026-11-30')
     expect(shiftDate('2026-12-31', 1)).toBe('2027-01-01')
+  })
+
+  it('日付の形でなければ投げる', () => {
+    expect(() => shiftDate('2026/12/07', 1)).toThrow('日付の形が違います')
   })
 })
 
@@ -93,65 +105,165 @@ describe('formatAlcohol', () => {
   })
 })
 
-describe('buildBookTable', () => {
-  it('0 件なら行なし・区別なしの列なし', () => {
-    expect(buildBookTable([])).toEqual({ rows: [], hasNormal: false })
+describe('formatGarageTime', () => {
+  it('選んだ日 (JST) なら HH:MM だけ', () => {
+    expect(formatGarageTime('2026-12-06T21:30:00Z', DATE)).toBe('06:30')
   })
 
-  it('乗務前と乗務後を同じ人の 1 行にまとめ、時刻は JST の HH:MM', () => {
-    const t = buildBookTable([
-      rec({ id: 'a', tenko_type: 'pre_operation', recorded_at: '2026-12-06T22:05:00Z' }),
-      rec({ id: 'b', tenko_type: 'post_operation', recorded_at: '2026-12-07T09:30:00Z', tenko_method: 'IT点呼', responsible_manager_name: '管理者B', alcohol_value: 0.01 }),
-    ])
-    expect(t.hasNormal).toBe(false)
-    expect(t.rows).toEqual([{
-      employee_id: 'e1',
-      employee_name: '山田',
-      pre: { time: '07:05', method: '対面点呼', alcohol: '正常 0.00', manager: '管理者A' },
-      post: { time: '18:30', method: 'IT点呼', alcohol: '検知 0.01', manager: '管理者B' },
-      normal: null,
-    }])
+  it('JST で前日・翌日なら日付つき', () => {
+    expect(formatGarageTime('2026-12-07T18:10:00Z', DATE)).toBe('12/08 03:10')
+    expect(formatGarageTime('2026-12-06T14:00:00Z', DATE)).toBe('12/06 23:00')
   })
 
-  it('同じ人・同じ種別が 2 件以上なら recorded_at が最も新しい 1 件 (並びの順によらない)', () => {
-    const t = buildBookTable([
-      rec({ id: 'new', recorded_at: '2026-12-06T23:00:00Z', responsible_manager_name: '新' }),
-      rec({ id: 'old', recorded_at: '2026-12-06T22:00:00Z', responsible_manager_name: '旧' }),
-      rec({ id: 'mid', recorded_at: '2026-12-06T22:30:00Z', responsible_manager_name: '中' }),
-    ])
-    expect(t.rows).toHaveLength(1)
-    expect(t.rows[0]!.pre).toMatchObject({ time: '08:00', manager: '新' })
+  it('無ければ「—」', () => {
+    expect(formatGarageTime(null, DATE)).toBe(EMPTY)
   })
+})
 
-  it('氏名は最も新しい記録のものを使う', () => {
-    const t = buildBookTable([
-      rec({ employee_name: '旧姓', recorded_at: '2026-12-06T22:00:00Z' }),
-      rec({ employee_name: '新姓', recorded_at: '2026-12-06T23:00:00Z' }),
-    ])
-    expect(t.rows[0]!.employee_name).toBe('新姓')
-  })
-
-  it('normal は区別なしの欄に入り、hasNormal が立つ', () => {
-    const t = buildBookTable([rec({ tenko_type: 'normal' })])
-    expect(t.hasNormal).toBe(true)
-    expect(t.rows[0]).toMatchObject({ pre: null, post: null, normal: { time: '07:05' } })
-  })
-
-  it('知らない種別は捨てる (その人の行も作らない)', () => {
-    expect(buildBookTable([rec({ tenko_type: 'mid_operation' })])).toEqual({ rows: [], hasNormal: false })
+describe('toCell', () => {
+  it('時刻 (JST)・方法・アルコール・点呼者', () => {
+    expect(toCell(tenko())).toEqual({ time: '07:05', method: '対面点呼', alcohol: '正常 0.00', manager: '管理者A' })
   })
 
   it('方法・点呼者が空なら「—」', () => {
-    const t = buildBookTable([rec({ tenko_method: '', responsible_manager_name: null, alcohol_result: null, alcohol_value: null })])
-    expect(t.rows[0]!.pre).toEqual({ time: '07:05', method: EMPTY, alcohol: EMPTY, manager: EMPTY })
+    expect(toCell(tenko({ tenko_method: '', manager_name: null }))).toMatchObject({ method: EMPTY, manager: EMPTY })
   })
 
-  it('行は氏名の順、同名は employee_id の順', () => {
-    const t = buildBookTable([
-      rec({ employee_id: 'e3', employee_name: '佐藤' }),
-      rec({ employee_id: 'e2', employee_name: '伊藤' }),
-      rec({ employee_id: 'e1', employee_name: '佐藤' }),
+  it('無ければ null', () => {
+    expect(toCell(null)).toBeNull()
+  })
+})
+
+describe('formatTrips', () => {
+  it('「得意先 発地→着地」を 1 行ずつ', () => {
+    expect(formatTrips([
+      { customer_name: 'A 商事', origin: '札幌', dest: '旭川' },
+      { customer_name: 'B 物流', origin: '旭川', dest: '札幌' },
+    ])).toEqual(['A 商事 札幌→旭川', 'B 物流 旭川→札幌'])
+  })
+
+  it('得意先が空なら経路だけ、発地・着地が空なら「—」', () => {
+    expect(formatTrips([{ customer_name: '', origin: '', dest: '函館' }])).toEqual(['—→函館'])
+    expect(formatTrips([{ customer_name: 'C 運送', origin: '函館', dest: '' }])).toEqual(['C 運送 函館→—'])
+  })
+
+  it('無ければ「—」1 行', () => {
+    expect(formatTrips([])).toEqual([EMPTY])
+  })
+})
+
+describe('toBookRow', () => {
+  it('点呼・出庫帰庫・運行の様子を表の形に', () => {
+    expect(toBookRow(row({
+      pre: tenko(),
+      post: tenko({ recorded_at: '2026-12-07T09:00:00Z', manager_name: '管理者B' }),
+      garage_out_at: '2026-12-06T21:30:00Z',
+      garage_in_at: '2026-12-07T18:10:00Z',
+      trips: [{ customer_name: 'A 商事', origin: '札幌', dest: '旭川' }],
+    }), DATE)).toEqual({
+      employee_id: 'e1',
+      name: '山田',
+      pre: { time: '07:05', method: '対面点呼', alcohol: '正常 0.00', manager: '管理者A' },
+      post: { time: '18:00', method: '対面点呼', alcohol: '正常 0.00', manager: '管理者B' },
+      normal: null,
+      garageOut: '06:30',
+      garageIn: '12/08 03:10',
+      trips: ['A 商事 札幌→旭川'],
+    })
+  })
+})
+
+describe('officeHeading', () => {
+  it('会社名があれば「会社名 営業所名」', () => {
+    expect(officeHeading('本社', '大石運輸倉庫')).toBe('大石運輸倉庫 本社')
+  })
+
+  it('会社名が無ければ営業所名だけ', () => {
+    expect(officeHeading('本社')).toBe('本社')
+    expect(officeHeading('本社', null)).toBe('本社')
+    expect(officeHeading('本社', '')).toBe('本社')
+  })
+})
+
+describe('reasonLabel', () => {
+  it('理由の文言', () => {
+    expect(REASON_LABELS).toEqual({
+      mismatch: '所属が食い違い',
+      ichiban_missing: '一番星の所属なし',
+      dtako_missing: 'デジタコの運行なし',
+      unmapped: '対応表に未登録',
+    })
+    expect(reasonLabel('unmapped')).toBe('対応表に未登録')
+  })
+
+  it('知らない理由はそのまま', () => {
+    expect(reasonLabel('other')).toBe('other')
+  })
+})
+
+describe('buildBookView', () => {
+  it('空なら表なし・注意なし・区別なしの列なし', () => {
+    expect(buildBookView(book(), DATE)).toEqual({
+      offices: [], unassigned: [], hasNormal: false, notices: [], needsMapping: false,
+    })
+  })
+
+  it('営業所ごとに見出しと行 (行の無い営業所も残す)', () => {
+    const v = buildBookView(book({
+      offices: [
+        { office_id: 'o1', office_name: '本社', company_name: '大石運輸倉庫', rows: [row()] },
+        { office_id: 'o2', office_name: '旭川', rows: [] },
+      ],
+    }), DATE)
+    expect(v.offices.map(o => [o.key, o.heading, o.rows.length])).toEqual([
+      ['o1', '大石運輸倉庫 本社', 1],
+      ['o2', '旭川', 0],
     ])
-    expect(t.rows.map(r => r.employee_id)).toEqual(['e2', 'e1', 'e3'])
+    expect(v.offices[0]!.rows[0]!.name).toBe('山田')
+  })
+
+  it('所属未確定は部門・営業所の名前 (無ければ「—」) と理由の文言', () => {
+    const v = buildBookView(book({
+      unassigned: [
+        { row: row(), ichiban_dept: { code: '10', name: '第一部' }, dtako_office: null, reason: 'mismatch' },
+        { row: row({ employee_id: 'e2' }), ichiban_dept: null, dtako_office: { code: '3', name: '本社営業所' }, reason: 'ichiban_missing' },
+      ],
+    }), DATE)
+    expect(v.unassigned.map(u => [u.employee_id, u.ichibanDept, u.dtakoOffice, u.reason])).toEqual([
+      ['e1', '第一部', EMPTY, '所属が食い違い'],
+      ['e2', EMPTY, '本社営業所', '一番星の所属なし'],
+    ])
+    expect(v.needsMapping).toBe(false)
+  })
+
+  it('対応表に未登録の人がいれば needsMapping', () => {
+    const v = buildBookView(book({
+      unassigned: [{ row: row(), ichiban_dept: null, dtako_office: null, reason: 'unmapped' }],
+    }), DATE)
+    expect(v.needsMapping).toBe(true)
+  })
+
+  it('区別なしの点呼が営業所の表にあれば hasNormal', () => {
+    const v = buildBookView(book({
+      offices: [{ office_id: 'o1', office_name: '本社', rows: [row({ normal: tenko() })] }],
+    }), DATE)
+    expect(v.hasNormal).toBe(true)
+  })
+
+  it('区別なしの点呼が所属未確定にだけあっても hasNormal', () => {
+    const v = buildBookView(book({
+      unassigned: [{ row: row({ normal: tenko() }), ichiban_dept: null, dtako_office: null, reason: 'dtako_missing' }],
+    }), DATE)
+    expect(v.hasNormal).toBe(true)
+  })
+
+  it('一番星に届かなければその注意', () => {
+    expect(buildBookView(book({ ichiban: { ok: false, truncated: false } }), DATE).notices)
+      .toEqual(['一番星から運行の様子を取れませんでした'])
+  })
+
+  it('一番星の運行が打ち切られていればその注意', () => {
+    expect(buildBookView(book({ ichiban: { ok: true, truncated: true } }), DATE).notices)
+      .toEqual(['一番星の運行が多すぎて一部しか取れていません'])
   })
 })

@@ -1,33 +1,74 @@
 /**
- * 1 日分の点呼簿の表を組み立てる (点呼記録 → 1 乗務員 1 行)。
+ * 1 日分の点呼簿 (営業所ごとの表) を組み立てる。
  *
- * - 点呼記録は alc-tenko-worker の `GET /api/tenko/records` (画面からは `/api/proxy/api/tenko/records`)
- * - 日付の境目は JST。JST の 1 日 = 前日 15:00Z 〜 当日 15:00Z
- * - 行のキーは `employee_id` (alc の employees.id。デジタコの `driver_id` と同じ id なので、
- *   次の段で出庫・帰庫を同じキーで足す)
+ * - 応答は rust-tenko-book-worker の `GET /api/tenko-book/book?date=YYYY-MM-DD`
+ *   (crates/tenko-book/src/book.rs の `Book`)
+ * - 時刻は UTC で返る。表示は JST、日付の境目も JST
+ * - 行のキーは `employee_id` (= デジタコの `driver_id`)
  */
 import { formatJstClock } from '@ohishi-exp/dtako-kit'
 
-/** 表に使う欄だけ (alc-tenko-worker models.rs の `TenkoRecord`) */
-export interface TenkoRecord {
-  id: string
-  employee_id: string
-  employee_name: string
-  /** `pre_operation` (乗務前) / `post_operation` (乗務後) / `normal` (区別なし) */
-  tenko_type: string
-  tenko_method: string
-  responsible_manager_name: string | null
-  alcohol_result: string | null
-  alcohol_value: number | null
+/** 点呼 1 件 (book.rs `Tenko`) */
+export interface Tenko {
   /** UTC の ISO 時刻 */
   recorded_at: string
+  tenko_method: string
+  alcohol_result: string | null
+  alcohol_value: number | null
+  manager_name: string | null
 }
 
-export interface TenkoRecordsResponse {
-  records: TenkoRecord[]
-  total: number
-  page: number
-  per_page: number
+/** 一番星の運行 1 件 (book.rs `Trip`) */
+export interface Trip {
+  customer_name: string
+  origin: string
+  dest: string
+}
+
+/** 乗務員 1 人の 1 日 (book.rs `Row`) */
+export interface Row {
+  employee_id: string
+  name: string
+  driver_cd: string | null
+  pre: Tenko | null
+  post: Tenko | null
+  normal: Tenko | null
+  /** UTC の ISO 時刻 */
+  garage_out_at: string | null
+  garage_in_at: string | null
+  trips: Trip[]
+}
+
+/** 一番星の部門・デジタコの営業所 (book.rs `Affiliation`) */
+export interface Affiliation {
+  code: string
+  name: string
+}
+
+/** 所属未確定の理由 (book.rs `Reason`) */
+export type Reason = 'mismatch' | 'ichiban_missing' | 'dtako_missing' | 'unmapped'
+
+export interface OfficeBook {
+  office_id: string
+  office_name: string
+  /** 会社名 (worker が返さない版もある) */
+  company_name?: string | null
+  rows: Row[]
+}
+
+export interface Unassigned {
+  row: Row
+  ichiban_dept: Affiliation | null
+  dtako_office: Affiliation | null
+  reason: Reason
+}
+
+/** `GET /api/tenko-book/book` の応答 */
+export interface Book {
+  date: string
+  offices: OfficeBook[]
+  unassigned: Unassigned[]
+  ichiban: { ok: boolean, truncated: boolean }
 }
 
 /** 表の 1 欄 (点呼 1 件) */
@@ -39,18 +80,42 @@ export interface TenkoCell {
   manager: string
 }
 
+/** 表の 1 行 */
 export interface BookRow {
   employee_id: string
-  employee_name: string
+  name: string
   pre: TenkoCell | null
   post: TenkoCell | null
   normal: TenkoCell | null
+  /** 出庫 (JST。選んだ日と違えば日付つき) */
+  garageOut: string
+  /** 帰庫 (同上) */
+  garageIn: string
+  /** 運行の様子 (「得意先 発地→着地」を 1 行ずつ。無ければ「—」1 行) */
+  trips: string[]
 }
 
-export interface BookTable {
+export interface OfficeSection {
+  key: string
+  heading: string
   rows: BookRow[]
+}
+
+export interface UnassignedRow extends BookRow {
+  ichibanDept: string
+  dtakoOffice: string
+  reason: string
+}
+
+export interface BookView {
+  offices: OfficeSection[]
+  unassigned: UnassignedRow[]
   /** `normal` (区別なし) の点呼がその日に 1 件でもあるか (無ければ列ごと出さない) */
   hasNormal: boolean
+  /** 表の上に出す注意 */
+  notices: string[]
+  /** 対応表に未登録の人がいる (登録画面へのリンクを出す) */
+  needsMapping: boolean
 }
 
 /** 無い欄の表示 */
@@ -70,15 +135,6 @@ function toDateString(utcMidnight: number): string {
   return new Date(utcMidnight).toISOString().slice(0, 10)
 }
 
-/** JST の日付 (YYYY-MM-DD) の 1 日を UTC の日時で。worker は両端を含むので終わりは翌日 0 時 JST の 1ms 前 */
-export function jstDayRange(date: string): { date_from: string, date_to: string } {
-  const start = parseDate(date) - JST_OFFSET_MS
-  return {
-    date_from: new Date(start).toISOString(),
-    date_to: new Date(start + DAY_MS - 1).toISOString(),
-  }
-}
-
 /** 日付を days 日ずらす (YYYY-MM-DD) */
 export function shiftDate(date: string, days: number): string {
   return toDateString(parseDate(date) + days * DAY_MS)
@@ -88,6 +144,18 @@ export function shiftDate(date: string, days: number): string {
 export function yesterdayJst(now: Date): string {
   const today = toDateString(now.getTime() + JST_OFFSET_MS)
   return shiftDate(today, -1)
+}
+
+/**
+ * 出庫・帰庫の時刻 (JST HH:MM)。JST の日付が date (YYYY-MM-DD) と違えば「12/08 03:10」のように日付も。
+ * 無ければ「—」
+ */
+export function formatGarageTime(iso: string | null, date: string): string {
+  if (!iso) return EMPTY
+  const clock = formatJstClock(iso)
+  const jstDate = toDateString(Date.parse(iso) + JST_OFFSET_MS)
+  if (jstDate === date) return clock
+  return `${jstDate.slice(5, 7)}/${jstDate.slice(8, 10)} ${clock}`
 }
 
 const ALCOHOL_LABELS: Record<string, string> = {
@@ -108,51 +176,79 @@ export function formatAlcohol(result: string | null, value: number | null): stri
   return parts.length ? parts.join(' ') : EMPTY
 }
 
-function toCell(r: TenkoRecord): TenkoCell {
+/** 点呼 1 件 → 表の欄 (無ければ null) */
+export function toCell(t: Tenko | null): TenkoCell | null {
+  if (!t) return null
   return {
-    time: formatJstClock(r.recorded_at),
-    method: r.tenko_method || EMPTY,
-    alcohol: formatAlcohol(r.alcohol_result, r.alcohol_value),
-    manager: r.responsible_manager_name || EMPTY,
+    time: formatJstClock(t.recorded_at),
+    method: t.tenko_method || EMPTY,
+    alcohol: formatAlcohol(t.alcohol_result, t.alcohol_value),
+    manager: t.manager_name || EMPTY,
   }
 }
 
-type Slot = 'pre' | 'post' | 'normal'
-const SLOT_OF: Record<string, Slot> = {
-  pre_operation: 'pre',
-  post_operation: 'post',
-  normal: 'normal',
+/** 運行の様子 (「得意先 発地→着地」を 1 行ずつ)。無ければ「—」1 行 */
+export function formatTrips(trips: Trip[]): string[] {
+  if (trips.length === 0) return [EMPTY]
+  return trips.map((t) => {
+    const route = `${t.origin || EMPTY}→${t.dest || EMPTY}`
+    return t.customer_name ? `${t.customer_name} ${route}` : route
+  })
 }
 
-/**
- * 点呼記録 → 1 乗務員 1 行。同じ人・同じ種別が 2 件以上なら recorded_at が最も新しい 1 件。
- * 知らない種別は捨てる。行は氏名の順 (同名は employee_id の順)
- */
-export function buildBookTable(records: TenkoRecord[]): BookTable {
-  const latest = new Map<string, { name: string, slots: Partial<Record<Slot, TenkoRecord>> }>()
-  let hasNormal = false
-  for (const r of records) {
-    const slot = SLOT_OF[r.tenko_type]
-    if (!slot) continue
-    if (slot === 'normal') hasNormal = true
-    let person = latest.get(r.employee_id)
-    if (!person) {
-      person = { name: r.employee_name, slots: {} }
-      latest.set(r.employee_id, person)
-    }
-    const prev = person.slots[slot]
-    if (!prev || Date.parse(r.recorded_at) > Date.parse(prev.recorded_at)) {
-      person.slots[slot] = r
-      person.name = r.employee_name
-    }
+/** 応答の 1 行 → 表の 1 行 (date は選んだ日 YYYY-MM-DD) */
+export function toBookRow(row: Row, date: string): BookRow {
+  return {
+    employee_id: row.employee_id,
+    name: row.name,
+    pre: toCell(row.pre),
+    post: toCell(row.post),
+    normal: toCell(row.normal),
+    garageOut: formatGarageTime(row.garage_out_at, date),
+    garageIn: formatGarageTime(row.garage_in_at, date),
+    trips: formatTrips(row.trips),
   }
-  const rows: BookRow[] = [...latest].map(([employee_id, p]) => ({
-    employee_id,
-    employee_name: p.name,
-    pre: p.slots.pre ? toCell(p.slots.pre) : null,
-    post: p.slots.post ? toCell(p.slots.post) : null,
-    normal: p.slots.normal ? toCell(p.slots.normal) : null,
+}
+
+/** 営業所の見出し (「会社名 営業所名」。会社名が無ければ営業所名だけ) */
+export function officeHeading(officeName: string, companyName?: string | null): string {
+  return companyName ? `${companyName} ${officeName}` : officeName
+}
+
+export const REASON_LABELS: Record<Reason, string> = {
+  mismatch: '所属が食い違い',
+  ichiban_missing: '一番星の所属なし',
+  dtako_missing: 'デジタコの運行なし',
+  unmapped: '対応表に未登録',
+}
+
+/** 所属未確定の理由の文言 (知らない理由はそのまま) */
+export function reasonLabel(reason: string): string {
+  return REASON_LABELS[reason as Reason] ?? reason
+}
+
+/** 応答 → 画面 (営業所ごとの表 + 所属未確定の表 + 注意) */
+export function buildBookView(book: Book, date: string): BookView {
+  const offices = book.offices.map(o => ({
+    key: o.office_id,
+    heading: officeHeading(o.office_name, o.company_name),
+    rows: o.rows.map(r => toBookRow(r, date)),
   }))
-  rows.sort((a, b) => a.employee_name.localeCompare(b.employee_name, 'ja') || a.employee_id.localeCompare(b.employee_id))
-  return { rows, hasNormal }
+  const unassigned = book.unassigned.map(u => ({
+    ...toBookRow(u.row, date),
+    ichibanDept: u.ichiban_dept?.name || EMPTY,
+    dtakoOffice: u.dtako_office?.name || EMPTY,
+    reason: reasonLabel(u.reason),
+  }))
+  const allRows = [...book.offices.flatMap(o => o.rows), ...book.unassigned.map(u => u.row)]
+  const notices: string[] = []
+  if (!book.ichiban.ok) notices.push('一番星から運行の様子を取れませんでした')
+  else if (book.ichiban.truncated) notices.push('一番星の運行が多すぎて一部しか取れていません')
+  return {
+    offices,
+    unassigned,
+    hasNormal: allRows.some(r => r.normal != null),
+    notices,
+    needsMapping: book.unassigned.some(u => u.reason === 'unmapped'),
+  }
 }
