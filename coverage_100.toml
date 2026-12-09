@@ -43,3 +43,7 @@ branches = true
 [[files]]
 path = "app/utils/tenko-book-entries.ts"
 branches = true
+
+[[files]]
+path = "app/utils/mail-recipients.ts"
+branches = true

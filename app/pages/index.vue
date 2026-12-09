@@ -153,6 +153,9 @@ watch(printManualColor, (v) => {
 function print() {
   window.print()
 }
+
+// 毎朝 7 時のメールの見本 (表示中の日)
+const mailPreviewOpen = ref(false)
 </script>
 
 <template>
@@ -162,6 +165,7 @@ function print() {
         <h1 class="text-xl font-bold">点呼簿</h1>
         <ULink to="/operations" class="text-sm text-(--ui-text-muted) underline">運行の確認</ULink>
         <ULink to="/office-sources" class="text-sm text-(--ui-text-muted) underline">営業所の対応表</ULink>
+        <ULink to="/mail-recipients" class="text-sm text-(--ui-text-muted) underline">メールの宛先</ULink>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <DayPicker v-model="date" :loading="loading" @move="move" @reload="load" />
@@ -174,6 +178,7 @@ function print() {
         />
         <UButton label="印刷" icon="i-lucide-printer" color="neutral" variant="outline" :disabled="!view" @click="print" />
         <UCheckbox v-model="printManualColor" label="手書きの欄に色を付けて印刷" />
+        <UButton label="メールの見本" icon="i-lucide-mail" color="neutral" variant="outline" @click="mailPreviewOpen = true" />
       </div>
     </div>
 
@@ -243,5 +248,6 @@ function print() {
     <EntryHistoryModal v-model:open="entryHistoryOpen" :title="entryTitle" :target="entryTarget" :date="date" @saved="load" @edit="editFromHistory" />
     <BorrowTenkoModal v-model:open="borrowOpen" :title="linkTitle" :target="linkSlot" :date="date" :candidates="candidates" @saved="load" />
     <TenkoLinkHistoryModal v-model:open="historyOpen" :title="linkTitle" :target="linkSlot" :date="date" @saved="load" />
+    <MailPreviewModal v-model:open="mailPreviewOpen" :date="date" />
   </div>
 </template>
