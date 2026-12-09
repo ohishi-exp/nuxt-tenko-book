@@ -5,6 +5,8 @@
  *   `GET /api/tenko-book/entries?date&row_key&slot&entry_key` (その欄の履歴。新しい順)。形は crates/tenko-book/src/entry.rs
  * - `/vehicle-book` の各行の `row_key` と `entries` (効いている手書き) を使う。表示 (手書きを優先) は `tenko-book-table.ts` の `bookRow`
  * - 手書きの時刻は JST の「HH:MM」(点呼の recorded_at の UTC とは違う)
+ * - 同じ口で営業所の「本日の伝達事項」(`notice:<office_id>`) と、手で足す車両の行
+ *   (定義 = 車番 `added-row:<office_id>:<uuid>`、欄 = `added:<office_id>:<uuid>`) も書く。どちらも slot は status・中身は `{text}`
  */
 
 import {
@@ -13,6 +15,7 @@ import {
   manualBookCell,
   previousLabel,
   shownReason,
+  vehicleNumber,
   type BookCell,
   type BookRow,
   type Choice,
@@ -116,6 +119,79 @@ export interface EntryTarget {
   content: EntryContent | null
 }
 
+const NOTICE_PREFIX = 'notice:'
+const ADDED_PREFIX = 'added:'
+const ADDED_ROW_PREFIX = 'added-row:'
+
+/** 本日の伝達事項の行の鍵 */
+export function noticeRowKey(officeId: string): string {
+  return `${NOTICE_PREFIX}${officeId}`
+}
+
+/** 手で足す行の定義 (車番) の鍵。uuid は画面が振る */
+export function addedRowDefinitionKey(officeId: string, uuid: string): string {
+  return `${ADDED_ROW_PREFIX}${officeId}:${uuid}`
+}
+
+/** 足した行の欄の鍵 `added:<office_id>:<uuid>` → 定義の鍵 `added-row:<office_id>:<uuid>` (足した行でなければ null) */
+export function addedDefinitionKey(rowKey: string): string | null {
+  return rowKey.startsWith(ADDED_PREFIX) ? `${ADDED_ROW_PREFIX}${rowKey.slice(ADDED_PREFIX.length)}` : null
+}
+
+/** 入力欄の名前と形 (rows が 0 なら 1 行の入力。点呼の欄は様式の項目なので使わない) */
+export interface EntryField {
+  label: string
+  rows: number
+}
+
+/** 欄の名前 (伝達事項は「本日の伝達事項」、足した行の定義は「車番」) と入力の形 */
+export function entryField(target: EntryTarget): EntryField {
+  if (target.rowKey.startsWith(NOTICE_PREFIX)) return { label: '本日の伝達事項', rows: 4 }
+  if (target.rowKey.startsWith(ADDED_ROW_PREFIX)) return { label: '車番', rows: 0 }
+  return { label: ENTRY_SLOT_LABELS[target.slot], rows: target.slot === 'status' ? 2 : 0 }
+}
+
+/** 本日の伝達事項の欄 (書いていなければ notice は null) */
+export function noticeTarget(officeId: string, notice: EntryValue<StatusContent> | null): EntryTarget {
+  return {
+    rowKey: noticeRowKey(officeId),
+    slot: 'status',
+    entryKey: '',
+    previousLabel: previousLabel(notice?.content.text ?? ''),
+    content: notice?.content ?? null,
+  }
+}
+
+/** 行を追加する (車番を書く。uuid は画面が振る) */
+export function newAddedRowTarget(officeId: string, uuid: string): EntryTarget {
+  return { rowKey: addedRowDefinitionKey(officeId, uuid), slot: 'status', entryKey: '', previousLabel: previousLabel(''), content: null }
+}
+
+/** 足した行の車番の欄 (直す = 車番を直す、消す = 行を消す)。足した行でなければ null */
+export function vehicleTarget(row: BookRow): EntryTarget | null {
+  const e = row.addedEntry
+  if (!e || !row.rowKey) return null
+  const rowKey = addedDefinitionKey(row.rowKey)
+  if (!rowKey) return null
+  return { rowKey, slot: 'status', entryKey: '', previousLabel: previousLabel(row.vehicle), content: e.content }
+}
+
+/**
+ * モーダルの見出しに使う欄の名前。行の欄は「3834 山田 の乗務前」、
+ * 行の無いもの (伝達事項・行の追加) は「本社 の本日の伝達事項」(officeName は営業所の見出し)
+ */
+export function entryCellName(row: BookRow | null, target: EntryTarget, officeName: string): string {
+  const field = `の${entryField(target).label}`
+  if (!row) return `${officeName} ${field}`
+  return [vehicleNumber(row.vehicle), row.crew, field].filter(Boolean).join(' ')
+}
+
+/** 書く / 直す のモーダルの見出し (行の追加は「行を追加 (本社 の車番)」) */
+export function writeTitle(name: string, target: EntryTarget): string {
+  if (target.rowKey.startsWith(ADDED_ROW_PREFIX) && !target.content) return `行を追加 (${name})`
+  return `${name}を${target.content ? '直す' : '手で書く'}`
+}
+
 /** 丸の付いた選択肢 (無ければ空) */
 function circled(choices: Choice[]): string {
   return choices.find(c => c.circled)?.label ?? ''
@@ -181,7 +257,7 @@ export interface CellClick {
  */
 export function cellClick(target: EntryTarget | null, manual: boolean): CellClick | null {
   if (!target) return null
-  const name = ENTRY_SLOT_LABELS[target.slot]
+  const name = entryField(target).label
   if (manual) return { open: 'history', target, label: `${name}の手書きの履歴` }
   return { open: 'write', target, label: target.slot === 'mid' ? '中間を追加' : `${name}を書く` }
 }

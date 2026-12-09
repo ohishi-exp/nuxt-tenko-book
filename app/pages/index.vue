@@ -13,9 +13,10 @@ import {
 import { borrowCandidates } from '~/utils/tenko-links'
 import { blankLocationCount, blankLocationNotice, locationOfficeOptions } from '~/utils/tenko-locations'
 import {
-  ENTRY_SLOT_LABELS,
   PRINT_MANUAL_COLOR_KEY,
+  entryCellName,
   parsePrintManualColor,
+  writeTitle,
   type EntryTarget,
 } from '~/utils/tenko-book-entries'
 
@@ -98,17 +99,14 @@ const writeOpen = ref(false)
 const entryHistoryOpen = ref(false)
 const entryTarget = ref<EntryTarget | null>(null)
 const entryTitle = ref('')
-/** 欄の名前 (「3834 山田 の乗務前」) */
+/** 欄の名前 (「3834 山田 の乗務前」「本社 の本日の伝達事項」) */
 const entryLabel = ref('')
-function rowLabel(row: BookRow, target: EntryTarget): string {
-  return [vehicleNumber(row.vehicle), row.crew, `の${ENTRY_SLOT_LABELS[target.slot]}`].filter(Boolean).join(' ')
-}
 /** 書く画面から「点呼を借りる」へ移れる欄 (乗務前・乗務後で借りられるときだけ) */
 const writeBorrow = ref<{ officeKey: string, row: BookRow, kind: LinkKind } | null>(null)
-function openWrite(officeKey: string, row: BookRow, target: EntryTarget) {
+function openWrite(officeKey: string, officeName: string, row: BookRow | null, target: EntryTarget) {
   const kind = target.slot === 'pre' || target.slot === 'post' ? target.slot : null
-  writeBorrow.value = kind && row.slots?.[kind]?.canBorrow ? { officeKey, row, kind } : null
-  entryLabel.value = rowLabel(row, target)
+  writeBorrow.value = row && kind && row.slots?.[kind]?.canBorrow ? { officeKey, row, kind } : null
+  entryLabel.value = entryCellName(row, target, officeName)
   editEntry(target)
 }
 /** 履歴の「直す」から (借りるは出さない) */
@@ -120,16 +118,16 @@ function borrowFromWrite() {
   const b = writeBorrow.value
   if (b) openBorrow(b.officeKey, b.row, b.kind)
 }
-function openEntryHistory(row: BookRow, target: EntryTarget) {
+function openEntryHistory(officeName: string, row: BookRow | null, target: EntryTarget) {
   entryTarget.value = target
-  entryLabel.value = rowLabel(row, target)
+  entryLabel.value = entryCellName(row, target, officeName)
   entryTitle.value = `${entryLabel.value}の手書きの履歴`
   entryHistoryOpen.value = true
 }
 /** 書く / 直す の入力を開く (履歴の「直す」からも) */
 function editEntry(target: EntryTarget) {
   entryTarget.value = target
-  entryTitle.value = `${entryLabel.value}を${target.content ? '直す' : '手で書く'}`
+  entryTitle.value = writeTitle(entryLabel.value, target)
   writeOpen.value = true
 }
 
@@ -205,14 +203,16 @@ function print() {
         <BookTable
           v-if="o.rows.length"
           :rows="o.rows"
+          :office-id="o.key"
+          :notice="o.notice"
           :company-name="o.companyName"
           :office-name="o.officeName"
           :date-label="dateLabel"
           :notes="o.notes"
           @others="openList(o.key)"
           @history="openHistory"
-          @write="(row, target) => openWrite(o.key, row, target)"
-          @entry-history="openEntryHistory"
+          @write="(row, target) => openWrite(o.key, o.heading, row, target)"
+          @entry-history="(row, target) => openEntryHistory(o.heading, row, target)"
         >
           <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(o.key)" />
         </BookTable>

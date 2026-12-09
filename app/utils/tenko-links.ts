@@ -136,7 +136,7 @@ export const LINK_ERROR_MESSAGES: Record<string, string> = {
   invalid_date: '日付が正しくありません',
   invalid_query: '問い合わせの形が正しくありません',
   invalid_office: '選んだ営業所が見つかりません',
-  invalid_row_key: '書く行が分かりません',
+  invalid_row_key: '書く行が分かりません (行・伝達事項の鍵の形が正しくありません。点呼簿を読み直してください)',
   invalid_slot: '書く欄の種類が正しくありません',
   invalid_entry_key: '中間の欄の鍵が正しくありません',
   invalid_content: '入力の形が正しくありません (時刻は HH:MM)',

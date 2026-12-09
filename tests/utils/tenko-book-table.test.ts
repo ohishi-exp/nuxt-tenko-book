@@ -8,6 +8,7 @@ import {
   LINK_KIND_LABELS,
   LINK_KINDS,
   bookDateLabel,
+  addedBookRow,
   buildBookView,
   crewSlots,
   dtakoShiftNotes,
@@ -593,7 +594,7 @@ describe('midTenkos', () => {
 describe('vehicleBookRows', () => {
   it('運行の無い車両は乗務員を空にした車両だけの 1 行 (点呼の欄は全部空欄)', () => {
     expect(vehicleBookRows(vehicle(), DATE)).toEqual([
-      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '', slots: null, rowKey: 'vehicle:0101', crewEntry: null, statusEntry: null },
+      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '', slots: null, rowKey: 'vehicle:0101', crewEntry: null, statusEntry: null, addedEntry: null },
     ])
   })
 
@@ -681,6 +682,7 @@ describe('buildBookView', () => {
       rowKey: null,
       crewEntry: null,
       statusEntry: null,
+      addedEntry: null,
       reason: 'デジタコの運行なし',
     }])
     expect(view.unplacedNotice).toBe('営業所が決まらない車両が 2 台あります (営業所の対応表を登録してください)')
@@ -982,6 +984,45 @@ describe('手書きを優先して出す (vehicleBookRows)', () => {
     }), DATE)
     expect(view.offices[0]!.notes).toEqual([])
     expect(view.offices[0]!.rows[0]!.slots!.pre.mark).toBe('')
+  })
+})
+
+describe('本日の伝達事項と手で足した行', () => {
+  const definition = entry({ text: '3900' })
+  const added = {
+    row_key: 'added:o1:u1',
+    vehicle_label: '3900',
+    definition,
+    entries: { crew: entry({ name: '高橋' }), pre: entry<TenkoContent>({ time: '06:00' }), mid: [] },
+  }
+
+  it('足した行は運行の無い車両の行と同じ形で、欄は手書きだけ (借りるは無い)', () => {
+    const r = addedBookRow(added, DATE)
+    expect([r.key, r.vehicle, r.crew, r.trips, r.rowKey, r.slots, r.othersLabel, r.addedEntry]).toEqual(['added:o1:u1', '3900', '高橋', [], 'added:o1:u1', null, '', definition])
+    expect([r.pre[0]!.time, r.pre[0]!.manual, r.post, r.mid]).toEqual(['6:00', true, [BLANK], [BLANK]])
+  })
+
+  it('営業所の表は車両の行の後ろに足した順。伝達事項を出し、※ の番号付けには数えない', () => {
+    const notice = entry({ text: '雪のため\n早めに出庫' })
+    const view = buildBookView(book({
+      offices: [{
+        office_id: 'o1',
+        office_name: '本社',
+        company_name: null,
+        vehicles: [vehicle({ crews: [crew({ source: 'dtako', operations: [op('U1')], pre_link: link() })] })],
+        notice,
+        added_rows: [added, { ...added, row_key: 'added:o1:u2', vehicle_label: '3901' }],
+      }],
+    }), DATE)
+    const o = view.offices[0]!
+    expect(o.rows.map(r => [r.key, r.addedEntry != null])).toEqual([['0101/e1', false], ['added:o1:u1', true], ['added:o1:u2', true]])
+    expect(o.notice).toBe(notice)
+    expect(o.notes.map(n => n.slice(0, 2))).toEqual(['※1'])
+  })
+
+  it('古い worker (notice・added_rows が無い) でも落ちない', () => {
+    const view = buildBookView(book({ offices: [{ office_id: 'o1', office_name: '本社', company_name: null, vehicles: [vehicle()] }] }), DATE)
+    expect([view.offices[0]!.notice, view.offices[0]!.rows.map(r => r.key)]).toEqual([null, ['0101']])
   })
 })
 

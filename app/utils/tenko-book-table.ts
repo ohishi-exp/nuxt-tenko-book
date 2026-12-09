@@ -123,11 +123,27 @@ export interface VehicleRow {
   entries: RowEntries
 }
 
+/** 営業所の表に手で足した車両の行 (vehicle_book.rs `AddedRow`。その日だけ) */
+export interface AddedRow {
+  /** 欄の手書きの行の鍵 `added:<office_id>:<uuid>` */
+  row_key: string
+  /** 車番 (定義の手書きの文字) */
+  vehicle_label: string
+  /** 行の定義 (row_key `added-row:<office_id>:<uuid>`・slot `status`・`{text: 車番}`) */
+  definition: EntryValue<StatusContent>
+  /** 欄の手書き */
+  entries: RowEntries
+}
+
 export interface OfficeVehicles {
   office_id: string
   office_name: string
   company_name: string | null
   vehicles: VehicleRow[]
+  /** 本日の伝達事項 (row_key `notice:<office_id>`・slot `status`。書いていなければ無い。古い worker も無い) */
+  notice?: EntryValue<StatusContent>
+  /** 手で足した車両の行 (足した順。古い worker は無い) */
+  added_rows?: AddedRow[]
 }
 
 /** 所属未確定の理由 (vehicle_book.rs `VehicleReason`) */
@@ -610,6 +626,8 @@ export interface BookRow {
   crewEntry: EntryValue<CrewContent> | null
   /** 運行状況の欄の手書き (無ければ null) */
   statusEntry: EntryValue<StatusContent> | null
+  /** 手で足した行の定義 (車番。足した行でなければ null) */
+  addedEntry: EntryValue<StatusContent> | null
 }
 
 /** 乗務前・乗務後の欄 1 つを手で借りる材料 */
@@ -720,7 +738,10 @@ export interface BookSection {
   companyName: string
   /** 日付の行に出す営業所名 */
   officeName: string
+  /** 車両の行 → 手で足した行 (足した順) */
   rows: BookRow[]
+  /** 本日の伝達事項 (書いていなければ null) */
+  notice: EntryValue<StatusContent> | null
   /** 表の下の備考 (手で借りた欄の印ごとに 1 行。無ければ空) */
   notes: string[]
   /** この営業所のその日の点呼の一覧 (モーダル) */
@@ -868,6 +889,7 @@ function bookRow(key: string, vehicle: string, row: Row | null, date: string, wr
     rowKey: write.rowKey,
     crewEntry: e.crew ?? null,
     statusEntry: e.status ?? null,
+    addedEntry: null,
   }
 }
 
@@ -877,18 +899,26 @@ export function vehicleBookRows(v: VehicleRow, date: string): BookRow[] {
   return v.crews.map(c => bookRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, date, { rowKey: c.row_key, entries: c.entries }, crewSlots(c, date)))
 }
 
+/** 手で足した行 → 様式の行 (運行の無い車両の行と同じ形。欄は手書きだけ。借りるは無い) */
+export function addedBookRow(a: AddedRow, date: string): BookRow {
+  return { ...bookRow(a.row_key, a.vehicle_label, null, date, { rowKey: a.row_key, entries: a.entries }), addedEntry: a.definition }
+}
+
 /** 応答 → 点呼記録簿の画面 (営業所ごとの表 + 所属未確定 + 注意)。date は選んだ日 */
 export function buildBookView(book: VehicleBook, date: string): BookView {
   const vehicleNames = new Map(book.offices.flatMap(o => o.vehicles.map(v => [v.vehicle_cd, v.vehicle_name] as const)))
   return {
     offices: book.offices.map((o) => {
       const rows = o.vehicles.flatMap(v => vehicleBookRows(v, date))
+      // 足した行は借りる材料 (slots) が無いので ※ の番号付けに数えない。デジタコの備考は車両だけから
+      const added = (o.added_rows ?? []).map(a => addedBookRow(a, date))
       return {
         key: o.office_id,
         heading: officeHeading(o.office_name, o.company_name),
         companyName: o.company_name ?? '',
         officeName: o.office_name,
-        rows,
+        rows: [...rows, ...added],
+        notice: o.notice ?? null,
         // 備考: 点呼を借りた ※ の行 → 同じ乗務員のデジタコが 2 行以上の行
         notes: [...markLinks(rows, vehicleNames), ...dtakoShiftNotes(o.vehicles, date)],
         tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),

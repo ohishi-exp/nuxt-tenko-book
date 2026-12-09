@@ -137,6 +137,7 @@ describe('linkErrorMessage', () => {
     // 場所の登録・手書きの 400 も日本語に
     expect(linkErrorMessage({ status: 400, data: { error: 'invalid_office' } })).toBe('選んだ営業所が見つかりません')
     expect(linkErrorMessage({ status: 400, data: { error: 'invalid_content' } })).toBe('入力の形が正しくありません (時刻は HH:MM)')
+    expect(linkErrorMessage({ status: 400, data: { error: 'invalid_row_key' } })).toBe('書く行が分かりません (行・伝達事項の鍵の形が正しくありません。点呼簿を読み直してください)')
     expect(linkErrorMessage({ status: 400, data: { error: 1 } })).toBe('入力が正しくありません')
     expect(linkErrorMessage({ status: 400 })).toBe('入力が正しくありません')
   })
