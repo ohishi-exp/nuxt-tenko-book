@@ -1,11 +1,20 @@
 // 点呼簿の「？」で出す編集のしかたの手引き (HelpModal.vue が並べるだけ)。
-// 画面の動きを変えたら、ここの文も合わせて直す。
+// 画面の動きを変えたら、ここの文も合わせて直す (見た目が変われば public/help/ の画像も撮り直す)。
 
 export interface HelpSection {
   /** 見出し */
   title: string
   /** 本文 (1 要素 = 1 行) */
   lines: string[]
+  /** 画面イメージ (public/help/ の画像。名前は伏せて撮る) */
+  image?: HelpImage
+}
+
+export interface HelpImage {
+  /** public からの path (/help/<名前>.webp) */
+  src: string
+  /** 何の画面か */
+  alt: string
 }
 
 export const HELP_SECTIONS: HelpSection[] = [
@@ -16,6 +25,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       '手で書いた欄は色が付きます。押すと履歴が開き、「直す」「消す」ができます (消すと自動の値に戻ります)。',
       '中間は空いた所を押すと 1 件追加します。',
     ],
+    image: { src: '/help/write.webp', alt: '乗務前の欄を押して開いた、手で書く画面' },
   },
   {
     title: '点呼を借りる',
@@ -23,6 +33,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       'デジタコの行の空いた乗務前・乗務後を押し、書く画面の「点呼を借りる」から、その乗務員のその日の点呼を選びます。',
       '借りた欄には時刻の横に ※ が付きます。※ を押すと履歴と「借りるのをやめる」が出ます。',
     ],
+    image: { src: '/help/borrow.webp', alt: '点呼を借りる画面 (その乗務員のその日の点呼から選ぶ)' },
   },
   {
     title: '運行をまとめる・分ける',
@@ -30,12 +41,14 @@ export const HELP_SECTIONS: HelpSection[] = [
       '同じ乗務員の運行が 2 つ以上あると、運行状況に ※ が付きます。',
       '※ を押して「前の行とまとめる」「次の行とまとめる」(同じ車両の運行どうし) か、まとめた行を「分ける」を選びます。',
     ],
+    image: { src: '/help/merge.webp', alt: '運行状況の ※ を押して開いた、まとめる・分ける画面' },
   },
   {
     title: '本日の伝達事項',
     lines: [
       '営業所ごとの「本日の伝達事項」の枠を押すと書けます。書いてあれば履歴 (直す・消す) が開きます。',
     ],
+    image: { src: '/help/notice.webp', alt: '点呼簿の上の「本日の伝達事項」の枠' },
   },
   {
     title: '行を追加',
@@ -47,15 +60,17 @@ export const HELP_SECTIONS: HelpSection[] = [
   {
     title: '点呼の場所',
     lines: [
-      '「点呼一覧」で、場所が空の点呼に「場所を登録」、登録した点呼に「場所を変更」が出ます。',
+      '「点呼一覧」の右端のピンの印で、場所が空の点呼は「場所を登録」、登録した点呼は「場所を変更」ができます。',
       '点呼簿の上の「端末の営業所でまとめて登録」で、場所が空の点呼をまとめて登録できます。',
     ],
+    image: { src: '/help/location.webp', alt: '点呼一覧 (右端のピンの印で場所を登録・変更)' },
   },
   {
     title: '運行状況の文言',
     lines: [
       '積みは「発地→着地」、間の日は「◯◯向走行中」、降しは「◯◯降し」と出ます。',
     ],
+    image: { src: '/help/trips.webp', alt: '運行状況の欄 (降し・積み・走行中)' },
   },
   {
     title: '備考の ※',
@@ -63,6 +78,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       '表の下の備考に、※ の番号の順で 1 行ずつ出ます。',
       '借りた点呼は「どの点呼を参照したか (理由)」、運行の ※ は運行ごとの出庫〜帰庫です。',
     ],
+    image: { src: '/help/notes.webp', alt: '運行状況の ※ と、表の下の「行を追加」と備考' },
   },
   {
     title: '印刷',
@@ -70,6 +86,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       '「印刷」で営業所ごとに A4 横で印刷します。手書きの欄の色は既定では出ません。',
       '「手書きの欄に色を付けて印刷」に印を付けると色付きで印刷します。',
     ],
+    image: { src: '/help/print.webp', alt: '点呼簿の上の操作 (印刷・手書きの欄に色を付けて印刷・メールの見本・？)' },
   },
   {
     title: 'メール',
@@ -77,6 +94,7 @@ export const HELP_SECTIONS: HelpSection[] = [
       '毎朝 7 時に前日分の点呼簿が「メールの宛先」の人へ届きます。',
       '「メールの見本」で中身を確かめられ、「今すぐ送る」でその場で送れます。',
     ],
+    image: { src: '/help/mail.webp', alt: 'メールの見本の画面と「今すぐ送る」' },
   },
   {
     title: '理由と開ける・書ける人',
