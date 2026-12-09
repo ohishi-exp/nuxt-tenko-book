@@ -484,32 +484,39 @@ export function formatDtakoBookTime(wallClock: string | null, date: string): str
   return dropLeadingZero(formatDtakoWallClock(wallClock, date))
 }
 
+/** デジタコの行 (`source: "dtako"`・運行がある) の運行 1 件 (備考の「デジタコ 1926 4:18〜16:49」の材料) */
+export interface DtakoShift {
+  employeeId: string
+  /** 乗務員名 (デジタコの名前。手書きの乗務員ではない) */
+  name: string
+  vehicle: string
+  /** 出庫・帰庫 (壁時計。無ければ null) */
+  out: string | null
+  in: string | null
+}
+
+/** 乗務員の行 → デジタコの運行 1 件 (デジタコの行で運行があるときだけ。それ以外は null) */
+export function dtakoShift(c: CrewRow, vehicle: string): DtakoShift | null {
+  const op = c.operations[0]
+  if (c.source !== 'dtako' || !op) return null
+  return { employeeId: c.employee_id, name: c.name, vehicle, out: op.garage_out_at, in: op.garage_in_at }
+}
+
 /**
- * 営業所の表で、同じ乗務員のデジタコの行 (`source: "dtako"`) が 2 行以上あるときの備考
- * (「岸上 勝吉: デジタコ 1926 4:18〜16:49 / 1926 16:50〜16:51」)。
- * 乗務員は表に最初に出た順、行は出庫の早い順 (出庫の無い行は最後)。車番は 4 桁、帰庫が無ければ「4:18〜」
+ * 備考のデジタコの行 (「※3 岸上 勝吉: デジタコ 1926 4:18〜16:49」)。
+ * 車番は 4 桁、帰庫が無ければ「4:18〜」
  */
-export function dtakoShiftNotes(vehicles: VehicleRow[], date: string): string[] {
-  const crews = new Map<string, { name: string, ops: { vehicle: string, out: string | null, in: string | null }[] }>()
-  for (const v of vehicles) {
-    for (const c of v.crews) {
-      const op = c.operations[0]
-      if (c.source !== 'dtako' || !op) continue
-      const entry = crews.get(c.employee_id) ?? { name: c.name, ops: [] }
-      entry.ops.push({ vehicle: v.vehicle_name, out: op.garage_out_at, in: op.garage_in_at })
-      crews.set(c.employee_id, entry)
-    }
+export function dtakoShiftNote(mark: string, s: DtakoShift, date: string): string {
+  return `${mark} ${s.name}: デジタコ ${vehicleNumber(s.vehicle)} ${formatDtakoBookTime(s.out, date)}〜${s.in ? formatDtakoBookTime(s.in, date) : ''}`
+}
+
+/** 同じ乗務員のデジタコの行が 2 行以上ある乗務員 (employee_id) */
+function multiShiftCrews(rows: BookRow[]): Set<string> {
+  const counts = new Map<string, number>()
+  for (const r of rows) {
+    if (r.shift) counts.set(r.shift.employeeId, (counts.get(r.shift.employeeId) ?? 0) + 1)
   }
-  // 出庫の無い行は最後
-  const outKey = (o: { out: string | null }) => o.out ?? '\uffff'
-  return [...crews.values()]
-    .filter(e => e.ops.length >= 2)
-    .map((e) => {
-      const spans = e.ops
-        .sort((a, b) => outKey(a).localeCompare(outKey(b)))
-        .map(o => `${vehicleNumber(o.vehicle)} ${formatDtakoBookTime(o.out, date)}〜${o.in ? formatDtakoBookTime(o.in, date) : ''}`)
-      return `${e.name}: デジタコ ${spans.join(' / ')}`
-    })
+  return new Set([...counts].filter(([, n]) => n >= 2).map(([id]) => id))
 }
 
 /** 様式の点呼 1 件の欄 */
@@ -656,6 +663,10 @@ export interface BookRow {
   statusEntry: EntryValue<StatusContent> | null
   /** 手で足した行の定義 (車番。足した行でなければ null) */
   addedEntry: EntryValue<StatusContent> | null
+  /** デジタコの運行 (デジタコの行で運行があるときだけ。それ以外は null) */
+  shift: DtakoShift | null
+  /** 運行状況の欄の印 (「※3」。同じ乗務員のデジタコの行が 2 行以上のとき。押しても何も開かない。無ければ空) */
+  tripsMark: string
 }
 
 /** 乗務前・乗務後の欄 1 つを手で借りる材料 */
@@ -715,17 +726,26 @@ export function linkNote(mark: string, vehicle: string, kind: LinkKind, sourceVe
 }
 
 /**
- * 営業所の表の手で借りた欄に上から順に印 (※1, ※2 …) を付け、備考の行を返す。
- * vehicleNames は車両コード → 車両名 (元の車番を引く)
+ * 営業所の表の上から順に ※ の通し番号 (※1, ※2 …) を付け、備考の行を番号の順に返す。
+ * 1 行の中は運行状況 → 乗務前 → 乗務後の順。
+ * - 運行状況: 同じ乗務員のデジタコの行が 2 行以上なら、その乗務員の各行 (手書きの運行状況でも付ける)。備考は 1 運行 1 行
+ * - 乗務前・乗務後: 手で借りた欄 (手書きの欄は手書きを出すので付けない)
+ * vehicleNames は車両コード → 車両名 (借りた元の車番を引く)
  */
-export function markLinks(rows: BookRow[], vehicleNames: Map<string, string>): string[] {
+export function markRows(rows: BookRow[], vehicleNames: Map<string, string>, date: string): string[] {
+  const multi = multiShiftCrews(rows)
   const notes: string[] = []
+  const next = () => `※${notes.length + 1}`
   for (const r of rows) {
+    if (r.shift && multi.has(r.shift.employeeId)) {
+      r.tripsMark = next()
+      notes.push(dtakoShiftNote(r.tripsMark, r.shift, date))
+    }
     for (const kind of LINK_KINDS) {
       const s = r.slots?.[kind]
       // 手書きの欄は手書きを出すので、借りた点呼の印も付けない
       if (!s?.link || r[kind][0]!.manual) continue
-      s.mark = `※${notes.length + 1}`
+      s.mark = next()
       const source = s.link.source_vehicle_cd == null ? null : vehicleNames.get(s.link.source_vehicle_cd) ?? null
       notes.push(linkNote(s.mark, r.vehicle, kind, source, r[kind][0]!.time, s.link.reason))
     }
@@ -770,7 +790,7 @@ export interface BookSection {
   rows: BookRow[]
   /** 本日の伝達事項 (書いていなければ null) */
   notice: EntryValue<StatusContent> | null
-  /** 表の下の備考 (手で借りた欄の印ごとに 1 行。無ければ空) */
+  /** 表の下の備考 (※ の印ごとに 1 行。番号の順。無ければ空) */
   notes: string[]
   /** この営業所のその日の点呼の一覧 (モーダル) */
   tenkos: TenkoListItem[]
@@ -900,7 +920,7 @@ interface RowWrite {
 }
 
 /** 様式の 1 行。手書きがある欄は手書きを優先して出す (自動の値は出さない) */
-function bookRow(key: string, vehicle: string, row: Row | null, date: string, write: RowWrite, slots: BookRow['slots'] = null): BookRow {
+function bookRow(key: string, vehicle: string, row: Row | null, date: string, write: RowWrite, slots: BookRow['slots'] = null, shift: DtakoShift | null = null): BookRow {
   const others = row ? otherTenkos(row) : []
   const mid = row ? midTenkos(row) : []
   const e = write.entries
@@ -918,13 +938,15 @@ function bookRow(key: string, vehicle: string, row: Row | null, date: string, wr
     crewEntry: e.crew ?? null,
     statusEntry: e.status ?? null,
     addedEntry: null,
+    shift,
+    tripsMark: '',
   }
 }
 
 /** 車両 1 台 → 様式の行 (乗務員ごとに 1 行。乗務員が居なければ乗務員を空にした 1 行 = 車両の行の手書き) */
 export function vehicleBookRows(v: VehicleRow, date: string): BookRow[] {
   if (!v.crews.length) return [bookRow(v.vehicle_cd, v.vehicle_name, null, date, { rowKey: v.row_key, entries: v.entries })]
-  return v.crews.map(c => bookRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, date, { rowKey: c.row_key, entries: c.entries }, crewSlots(c, date)))
+  return v.crews.map(c => bookRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, date, { rowKey: c.row_key, entries: c.entries }, crewSlots(c, date), dtakoShift(c, v.vehicle_name)))
 }
 
 /** 手で足した行 → 様式の行 (運行の無い車両の行と同じ形。欄は手書きだけ。借りるは無い) */
@@ -938,7 +960,7 @@ export function buildBookView(book: VehicleBook, date: string): BookView {
   return {
     offices: book.offices.map((o) => {
       const rows = o.vehicles.flatMap(v => vehicleBookRows(v, date))
-      // 足した行は借りる材料 (slots) が無いので ※ の番号付けに数えない。デジタコの備考は車両だけから
+      // 足した行は借りる材料もデジタコの運行も無いので ※ の番号付けに数えない
       const added = (o.added_rows ?? []).map(a => addedBookRow(a, date))
       return {
         key: o.office_id,
@@ -947,8 +969,8 @@ export function buildBookView(book: VehicleBook, date: string): BookView {
         officeName: o.office_name,
         rows: [...rows, ...added],
         notice: o.notice ?? null,
-        // 備考: 点呼を借りた ※ の行 → 同じ乗務員のデジタコが 2 行以上の行
-        notes: [...markLinks(rows, vehicleNames), ...dtakoShiftNotes(o.vehicles, date)],
+        // 備考: ※ の番号の順 (表の上から。借りた点呼と同じ乗務員のデジタコ 2 行以上の運行)
+        notes: markRows(rows, vehicleNames, date),
         tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),
         links: vehicleLinkRows(o.vehicles, date),
       }

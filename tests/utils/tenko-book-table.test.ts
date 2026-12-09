@@ -11,7 +11,8 @@ import {
   addedBookRow,
   buildBookView,
   crewSlots,
-  dtakoShiftNotes,
+  dtakoShift,
+  dtakoShiftNote,
   formatDtakoBookTime,
   isItTenko,
   isLocationBlank,
@@ -19,7 +20,7 @@ import {
   shownReason,
   manualBookCell,
   midCells,
-  markLinks,
+  markRows,
   methodLabel,
   previousLabel,
   vehicleNumber,
@@ -55,8 +56,9 @@ import {
   type Tenko,
   type VehicleBook,
   type VehicleRow,
+  type AddedRow,
 } from '~/utils/tenko-book-table'
-import type { EntryValue, TenkoContent } from '~/utils/tenko-book-entries'
+import type { EntryValue, StatusContent, TenkoContent } from '~/utils/tenko-book-entries'
 
 const DATE = '2026-12-07'
 
@@ -634,7 +636,7 @@ describe('midTenkos', () => {
 describe('vehicleBookRows', () => {
   it('運行の無い車両は乗務員を空にした車両だけの 1 行 (点呼の欄は全部空欄)', () => {
     expect(vehicleBookRows(vehicle(), DATE)).toEqual([
-      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '', slots: null, rowKey: 'vehicle:0101', crewEntry: null, statusEntry: null, addedEntry: null },
+      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '', slots: null, rowKey: 'vehicle:0101', crewEntry: null, statusEntry: null, addedEntry: null, shift: null, tripsMark: '' },
     ])
   })
 
@@ -723,6 +725,8 @@ describe('buildBookView', () => {
       crewEntry: null,
       statusEntry: null,
       addedEntry: null,
+      shift: null,
+      tripsMark: '',
       reason: 'デジタコの運行なし',
     }])
     expect(view.unplacedNotice).toBe('営業所が決まらない車両が 2 台あります (営業所の対応表を登録してください)')
@@ -821,7 +825,7 @@ describe('crewSlots', () => {
   })
 })
 
-describe('markLinks / buildBookView の備考', () => {
+describe('markRows / buildBookView の備考', () => {
   it('営業所の表の中で上から順 (同じ行は乗務前→乗務後) に ※ の通し番号、備考を 1 行ずつ', () => {
     const view = buildBookView(book({
       offices: [{
@@ -869,7 +873,7 @@ describe('markLinks / buildBookView の備考', () => {
   })
 
   it('借りた欄が無ければ備考は空', () => {
-    expect(markLinks([], new Map())).toEqual([])
+    expect(markRows([], new Map(), DATE)).toEqual([])
   })
 })
 
@@ -886,56 +890,90 @@ describe('formatDtakoBookTime', () => {
   })
 })
 
-describe('dtakoShiftNotes', () => {
-  it('同じ乗務員のデジタコの行が 2 行以上なら、出庫の順に車番と出庫〜帰庫を 1 行に', () => {
-    const notes = dtakoShiftNotes([
-      vehicle({
-        vehicle_cd: '0101',
-        vehicle_name: '札幌 100 あ 1926',
-        crews: [
-          crew({ name: '岸上 勝吉', source: 'dtako', operations: [dtakoOp('U2', '2026-12-07T16:50:00Z', '2026-12-07T16:51:00Z')] }),
-          crew({ name: '岸上 勝吉', source: 'dtako', operations: [dtakoOp('U1', '2026-12-07T04:18:00Z', '2026-12-07T16:49:00Z')] }),
-          // 一番星だけの行は数えない
-          crew({ name: '岸上 勝吉', source: 'ichiban' }),
-        ],
-      }),
-      vehicle({
-        vehicle_cd: '0102',
-        vehicle_name: '札幌 100 あ 5555',
-        crews: [
-          crew({ employee_id: 'e2', name: '鈴木', source: 'dtako', operations: [dtakoOp('U3', null, null)] }),
-          crew({ employee_id: 'e2', name: '鈴木', source: 'dtako', operations: [dtakoOp('U4', '2026-12-08T03:10:00Z', null)] }),
-          crew({ employee_id: 'e2', name: '鈴木', source: 'dtako', operations: [dtakoOp('U5', '2026-12-06T22:00:00Z', '2026-12-07T01:00:00Z')] }),
-          // 運行の無いデジタコの行は数えない
-          crew({ employee_id: 'e2', name: '鈴木', source: 'dtako' }),
-          crew({ employee_id: 'e3', name: '佐藤', source: 'dtako', operations: [dtakoOp('U6', '2026-12-07T05:00:00Z', null)] }),
-        ],
-      }),
-    ], DATE)
-    expect(notes).toEqual([
-      '岸上 勝吉: デジタコ 1926 4:18〜16:49 / 1926 16:50〜16:51',
-      '鈴木: デジタコ 5555 12/06 22:00〜1:00 / 5555 12/08 3:10〜 / 5555 —〜',
+describe('dtakoShift / dtakoShiftNote', () => {
+  it('デジタコの行で運行があるときだけ運行 1 件 (一番星だけ・運行の無い行は null)', () => {
+    expect(dtakoShift(crew({ source: 'dtako', operations: [dtakoOp('U1', '2026-12-07T04:18:00Z', null)] }), '札幌 100 あ 1926'))
+      .toEqual({ employeeId: 'e1', name: '山田', vehicle: '札幌 100 あ 1926', out: '2026-12-07T04:18:00Z', in: null })
+    expect(dtakoShift(crew({ operations: [dtakoOp('U1', null, null)] }), 'x')).toBeNull()
+    expect(dtakoShift(crew({ source: 'dtako' }), 'x')).toBeNull()
+  })
+
+  it('「※N 氏名: デジタコ 車番 出庫〜帰庫」。帰庫が無ければ「〜」まで、出庫が無ければ「—」、日が違えば日付つき', () => {
+    const s = { employeeId: 'e1', name: '岸上 勝吉', vehicle: '札幌 100 あ 1926', out: '2026-12-07T04:18:00Z', in: '2026-12-07T16:49:00Z' }
+    expect(dtakoShiftNote('※1', s, DATE)).toBe('※1 岸上 勝吉: デジタコ 1926 4:18〜16:49')
+    expect(dtakoShiftNote('※2', { ...s, out: '2026-12-08T03:10:00Z', in: null }, DATE)).toBe('※2 岸上 勝吉: デジタコ 1926 12/08 3:10〜')
+    expect(dtakoShiftNote('※3', { ...s, out: null, in: null }, DATE)).toBe('※3 岸上 勝吉: デジタコ 1926 —〜')
+  })
+})
+
+describe('markRows (同じ乗務員のデジタコの行が 2 行以上)', () => {
+  function officeView(vehicles: VehicleRow[], added_rows: AddedRow[] = []) {
+    return buildBookView(book({ offices: [{ office_id: 'o1', office_name: '本社', company_name: null, vehicles, added_rows }] }), DATE).offices[0]!
+  }
+
+  it('2 行あればその 2 行の運行状況に ※、備考は 1 運行 1 行 (表の上から順。一番星だけの行・運行の無い行には付けない)', () => {
+    const o = officeView([vehicle({
+      vehicle_cd: '0101',
+      vehicle_name: '札幌 100 あ 3829',
+      crews: [
+        crew({ name: '花田 和夫', source: 'dtako', operations: [dtakoOp('U1', '2026-12-06T13:38:00Z', '2026-12-07T12:37:00Z')], trips: [] }),
+        crew({ name: '花田 和夫', source: 'dtako', operations: [dtakoOp('U2', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z')] }),
+        crew({ name: '花田 和夫' }),
+        crew({ name: '花田 和夫', source: 'dtako' }),
+      ],
+    })])
+    expect(o.rows.map(r => r.tripsMark)).toEqual(['※1', '※2', '', ''])
+    expect(o.notes).toEqual([
+      '※1 花田 和夫: デジタコ 3829 12/06 13:38〜12:37',
+      '※2 花田 和夫: デジタコ 3829 13:08〜13:27',
     ])
   })
 
-  it('buildBookView の備考は ※ の行の後にデジタコの行', () => {
-    const view = buildBookView(book({
-      offices: [{
-        office_id: 'o1',
-        office_name: '本社',
-        company_name: null,
-        vehicles: [vehicle({
-          vehicle_name: '札幌 100 あ 1926',
-          crews: [
-            crew({ source: 'dtako', operations: [dtakoOp('U1', '2026-12-07T04:18:00Z', '2026-12-07T16:49:00Z')], pre: tenko(), pre_link: link({ source_vehicle_cd: null }) }),
-            crew({ source: 'dtako', operations: [dtakoOp('U2', '2026-12-07T16:50:00Z', '2026-12-07T16:51:00Z')] }),
-          ],
-        })],
-      }],
-    }), DATE)
-    expect(view.offices[0]!.notes).toEqual([
-      '※1 1926 乗務前: — の 7:05 の点呼を参照 (理由: 乗り換え)',
-      '山田: デジタコ 1926 4:18〜16:49 / 1926 16:50〜16:51',
+  it('デジタコの行が 1 つだけの乗務員には付けない (別の乗務員の行とは数えない)', () => {
+    const o = officeView([vehicle({
+      crews: [
+        crew({ source: 'dtako', operations: [dtakoOp('U1', '2026-12-07T04:18:00Z', null)] }),
+        crew({ employee_id: 'e2', name: '鈴木', source: 'dtako', operations: [dtakoOp('U2', '2026-12-07T05:00:00Z', null)] }),
+      ],
+    })])
+    expect(o.rows.map(r => r.tripsMark)).toEqual(['', ''])
+    expect(o.notes).toEqual([])
+  })
+
+  it('手書きの運行状況でも付ける。借りた点呼の ※ と表の上から順に 1 本の番号 (行の中は運行状況 → 乗務前 → 乗務後)', () => {
+    const o = officeView([
+      vehicle({
+        vehicle_cd: '0101',
+        vehicle_name: '札幌 100 あ 3834',
+        crews: [crew({ employee_id: 'e9', source: 'dtako', operations: [dtakoOp('U0', null, null)], pre: tenko(), pre_link: link({ source_vehicle_cd: '0102', reason: '理由A' }) })],
+      }),
+      vehicle({
+        vehicle_cd: '0102',
+        vehicle_name: '札幌 100 あ 1926',
+        crews: [
+          crew({
+            source: 'dtako',
+            operations: [dtakoOp('U1', '2026-12-07T04:18:00Z', '2026-12-07T16:49:00Z')],
+            post: tenko({ recorded_at: '2026-12-07T10:00:00Z' }),
+            post_link: link({ source_vehicle_cd: null, reason: '理由B' }),
+            entries: { mid: [], status: entry<StatusContent>({ text: '札幌→釧路' }) },
+          }),
+          crew({ source: 'dtako', operations: [dtakoOp('U2', '2026-12-07T16:50:00Z', '2026-12-07T16:51:00Z')] }),
+        ],
+      }),
+    ], [{ row_key: 'added:o1:a', vehicle_label: '9999', definition: entry<StatusContent>({ text: '9999' }), entries: { mid: [] } }])
+    expect(o.rows.map(r => [r.tripsMark, r.slots?.pre.mark ?? '', r.slots?.post.mark ?? ''])).toEqual([
+      ['', '※1', ''],
+      ['※2', '', '※3'],
+      ['※4', '', ''],
+      ['', '', ''],
+    ])
+    expect(o.rows[1]!.trips).toEqual(['札幌→釧路'])
+    expect(o.notes).toEqual([
+      '※1 3834 乗務前: 1926 の 7:05 の点呼を参照 (理由: 理由A)',
+      '※2 山田: デジタコ 1926 4:18〜16:49',
+      '※3 1926 乗務後: — の 19:00 の点呼を参照 (理由: 理由B)',
+      '※4 山田: デジタコ 1926 16:50〜16:51',
     ])
   })
 })
