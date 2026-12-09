@@ -164,6 +164,56 @@ describe('vehicle-book / office-sources', () => {
     }])
   })
 
+  it('postTenkoLocation は /tenko-locations に POST', async () => {
+    const { fetcher, calls } = fakeFetcher({})
+    const body = { tenko_record_id: 't1', office_id: 'o1', reason: '端末', previous_label: '空欄', changed_by_name: '本田' }
+    await expect(createTenkoBookApi(fetcher).postTenkoLocation(body)).resolves.toBeUndefined()
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/tenko-locations', options: { method: 'POST', body } }])
+  })
+
+  it('postTenkoLocationsBulk は /tenko-locations/bulk に POST して件数を返す', async () => {
+    const res = { registered: 2, skipped_ambiguous: 1 }
+    const { fetcher, calls } = fakeFetcher(res)
+    const body = { date: '2026-12-07', reason: '端末', changed_by_name: '本田' }
+    await expect(createTenkoBookApi(fetcher).postTenkoLocationsBulk(body)).resolves.toEqual(res)
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/tenko-locations/bulk', options: { method: 'POST', body } }])
+  })
+
+  it('tenkoLocations は点呼の ID で /tenko-locations を叩き locations を返す', async () => {
+    const locations = [{ office_id: 'o1' }]
+    const { fetcher, calls } = fakeFetcher({ locations })
+    await expect(createTenkoBookApi(fetcher).tenkoLocations('t1')).resolves.toEqual(locations)
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/tenko-locations', options: { query: { tenko_record_id: 't1' } } }])
+  })
+
+  it('postEntry は /entries に POST', async () => {
+    const { fetcher, calls } = fakeFetcher({})
+    const body = {
+      work_date: '2026-12-07',
+      row_key: 'U1',
+      slot: 'crew' as const,
+      entry_key: '',
+      content: { name: '佐藤' },
+      reason: '交代',
+      previous_label: '山田',
+      changed_by_name: '本田',
+    }
+    await expect(createTenkoBookApi(fetcher).postEntry(body)).resolves.toBeUndefined()
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/entries', options: { method: 'POST', body } }])
+  })
+
+  it('entries は日付・行・欄 (中間だけ鍵も) で /entries を叩き entries を返す', async () => {
+    const entries = [{ content: null }]
+    const { fetcher, calls } = fakeFetcher({ entries })
+    const api = createTenkoBookApi(fetcher)
+    await expect(api.entries('2026-12-07', 'U1', 'pre', '')).resolves.toEqual(entries)
+    await api.entries('2026-12-07', 'vehicle:7', 'mid', 'm1')
+    expect(calls).toEqual([
+      { url: '/api/proxy/api/tenko-book/entries', options: { query: { date: '2026-12-07', row_key: 'U1', slot: 'pre' } } },
+      { url: '/api/proxy/api/tenko-book/entries', options: { query: { date: '2026-12-07', row_key: 'vehicle:7', slot: 'mid', entry_key: 'm1' } } },
+    ])
+  })
+
   it('officeSourceUrl はコードを path 用に encode する', () => {
     expect(officeSourceUrl('dtako_office', 'a/b c')).toBe('/api/proxy/api/tenko-book/office-sources/dtako_office/a%2Fb%20c')
   })

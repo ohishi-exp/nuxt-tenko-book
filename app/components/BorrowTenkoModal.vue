@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { linkBody } from '~/utils/tenko-links'
 import type { BookSlot, TenkoListItem } from '~/utils/tenko-book-table'
 
 // 空欄の乗務前・乗務後に、その乗務員のその日の点呼を 1 つ選んで借りる (理由は必須)
@@ -16,7 +17,8 @@ const emit = defineEmits<{
   saved: []
 }>()
 
-const { saving, error, save } = useTenkoLinkSave()
+const api = useTenkoBookApi()
+const { saving, error, run } = useBookWrite()
 const selected = ref('')
 const reason = ref('')
 
@@ -31,7 +33,8 @@ const canSave = computed(() => !!props.target && !!selected.value && !!reason.va
 
 async function submit() {
   if (!props.target || !canSave.value) return
-  if (await save(props.target, props.date, selected.value, reason.value)) {
+  const target = props.target
+  if (await run(name => api.postTenkoLink(linkBody(target, props.date, selected.value, reason.value, name)))) {
     open.value = false
     emit('saved')
   }

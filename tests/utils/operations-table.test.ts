@@ -28,12 +28,14 @@ function crew(over: Partial<CrewRow> = {}): CrewRow {
     operations: [],
     pre_link: null,
     post_link: null,
+    row_key: 'U0',
+    entries: { mid: [] },
     ...over,
   }
 }
 
 function vehicle(over: Partial<VehicleRow> = {}): VehicleRow {
-  return { vehicle_cd: '0101', vehicle_name: '札幌 100 あ 1234', operated: false, crews: [], ...over }
+  return { vehicle_cd: '0101', vehicle_name: '札幌 100 あ 1234', operated: false, crews: [], row_key: 'vehicle:0101', entries: { mid: [] }, ...over }
 }
 
 function book(over: Partial<VehicleBook> = {}): VehicleBook {

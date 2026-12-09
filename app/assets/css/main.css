@@ -36,6 +36,11 @@
   border-color: currentColor;
 }
 
+/* 手書きの欄 (印は付けず背景色で分かるように。印刷では既定で出さない) */
+.book-sheet .book-manual {
+  background-color: color-mix(in oklab, var(--ui-warning) 22%, transparent);
+}
+
 /* 印刷 (A4 横、営業所ごとに改ページ、表は紙幅に収める。罫線は黒、背景は白) */
 @page {
   size: A4 landscape;
@@ -60,6 +65,13 @@
   .book-sheet .book-box,
   .book-sheet .book-box-label {
     border-color: #000 !important;
+  }
+
+  /* 「手書きの欄に色を付けて印刷」を選んだときだけ、手書きの欄の背景色を紙にも出す */
+  .print-manual-color .book-sheet .book-manual {
+    background: #fde68a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 
   .print-table-wrap {

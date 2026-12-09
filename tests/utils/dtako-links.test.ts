@@ -49,12 +49,14 @@ function crew(over: Partial<CrewRow> = {}): CrewRow {
     operations: [op('U1')],
     pre_link: null,
     post_link: null,
+    row_key: 'U0',
+    entries: { mid: [] },
     ...over,
   }
 }
 
 function vehicle(over: Partial<VehicleRow> = {}): VehicleRow {
-  return { vehicle_cd: '0000000101', vehicle_name: '札幌 100 あ 101', operated: true, crews: [], ...over }
+  return { vehicle_cd: '0000000101', vehicle_name: '札幌 100 あ 101', operated: true, crews: [], row_key: 'vehicle:0000000101', entries: { mid: [] }, ...over }
 }
 
 function query(url: string | null): Record<string, string> {

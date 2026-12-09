@@ -3,19 +3,25 @@ import type { DtakoLinkRow } from '~/utils/dtako-links'
 import type { TenkoListItem } from '~/utils/tenko-book-table'
 
 // 営業所 (または所属未確定) のその日の点呼を全部、時刻順に一覧するモーダル。
-// 上にその日の行 (車番・乗務員) ごとのデジタコの画面 (日報・位置情報・日報を直す) へのリンク
+// 上にその日の行 (車番・乗務員) ごとのデジタコの画面 (日報・位置情報・日報を直す) へのリンク。
+// 場所が空 (補った値を含む) の点呼には「場所を登録」、登録済みには「変更」(履歴と登録をやめるも)
 defineProps<{
   title: string
   items: TenkoListItem[]
   links: DtakoLinkRow[]
 }>()
 const open = defineModel<boolean>('open', { required: true })
+const emit = defineEmits<{
+  /** 「場所を登録」「変更」が押された */
+  location: [item: TenkoListItem]
+}>()
 
 const columns: { key: keyof TenkoListItem, label: string }[] = [
   { key: 'time', label: '時刻' },
   { key: 'crew', label: '乗務員' },
   { key: 'vehicle', label: '車両' },
   { key: 'kind', label: '点呼の種類' },
+  { key: 'location', label: '場所' },
   { key: 'method', label: '方法' },
   { key: 'drunk', label: '酒気帯び' },
   { key: 'manager', label: '点呼執行者' },
@@ -58,11 +64,30 @@ const cell = 'border border-(--ui-border) px-2 py-1 text-left whitespace-nowrap'
           <thead>
             <tr>
               <th v-for="c in columns" :key="c.key" :class="cell">{{ c.label }}</th>
+              <th :class="cell" />
             </tr>
           </thead>
           <tbody>
             <tr v-for="item in items" :key="item.key">
               <td v-for="c in columns" :key="c.key" :class="cell">{{ item[c.key] }}</td>
+              <td :class="cell">
+                <UButton
+                  v-if="item.locationRegistered"
+                  label="場所を変更"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  @click="emit('location', item)"
+                />
+                <UButton
+                  v-else-if="item.locationBlank"
+                  label="場所を登録"
+                  size="xs"
+                  color="neutral"
+                  variant="outline"
+                  @click="emit('location', item)"
+                />
+              </td>
             </tr>
           </tbody>
         </table>

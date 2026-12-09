@@ -35,3 +35,11 @@ branches = true
 [[files]]
 path = "app/utils/dtako-links.ts"
 branches = true
+
+[[files]]
+path = "app/utils/tenko-locations.ts"
+branches = true
+
+[[files]]
+path = "app/utils/tenko-book-entries.ts"
+branches = true

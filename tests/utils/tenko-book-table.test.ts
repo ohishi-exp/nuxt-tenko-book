@@ -13,7 +13,10 @@ import {
   dtakoShiftNotes,
   formatDtakoBookTime,
   isItTenko,
+  isLocationBlank,
   linkNote,
+  manualBookCell,
+  midCells,
   markLinks,
   methodLabel,
   previousLabel,
@@ -51,6 +54,7 @@ import {
   type VehicleBook,
   type VehicleRow,
 } from '~/utils/tenko-book-table'
+import type { EntryValue, TenkoContent } from '~/utils/tenko-book-entries'
 
 const DATE = '2026-12-07'
 
@@ -73,6 +77,8 @@ function tenko(over: Partial<Tenko> = {}): Tenko {
     systolic: 120,
     diastolic: 80,
     location: null,
+    location_registered: false,
+    location_derived: false,
     ...over,
   }
 }
@@ -93,11 +99,11 @@ function row(over: Partial<Row> = {}): Row {
 }
 
 function crew(over: Partial<CrewRow> = {}): CrewRow {
-  return { ...row(), source: 'ichiban', operations: [], pre_link: null, post_link: null, ...over }
+  return { ...row(), source: 'ichiban', operations: [], pre_link: null, post_link: null, row_key: 'U0', entries: { mid: [] }, ...over }
 }
 
 function vehicle(over: Partial<VehicleRow> = {}): VehicleRow {
-  return { vehicle_cd: '0101', vehicle_name: '札幌 100 あ 1234', operated: false, crews: [], ...over }
+  return { vehicle_cd: '0101', vehicle_name: '札幌 100 あ 1234', operated: false, crews: [], row_key: 'vehicle:0101', entries: { mid: [] }, ...over }
 }
 
 function book(over: Partial<VehicleBook> = {}): VehicleBook {
@@ -125,6 +131,8 @@ const BLANK: BookCell = {
   drunkNote: '',
   checks: '',
   manager: '',
+  manual: false,
+  entry: null,
 }
 
 describe('shiftDate', () => {
@@ -516,9 +524,9 @@ describe('collectTenkos', () => {
       }),
     }], DATE)
     expect(items).toEqual([
-      { key: 't-2026-12-06T20:01:00Z', id: 't-2026-12-06T20:01:00Z', time: '05:01', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務前', method: '対面点呼', drunk: '無', manager: '管理者A' },
-      { key: 't-2026-12-07T04:56:00Z', id: 't-2026-12-07T04:56:00Z', time: '13:56', crew: '山田', vehicle: '札幌 100 あ 1234', kind: 'その他', method: '対面点呼', drunk: '無', manager: '管理者A' },
-      { key: 't-2026-12-07T10:00:00Z', id: 't-2026-12-07T10:00:00Z', time: '19:00', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務後', method: EMPTY, drunk: '有 (0.30)', manager: EMPTY },
+      { key: 't-2026-12-06T20:01:00Z', id: 't-2026-12-06T20:01:00Z', time: '05:01', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務前', method: '対面点呼', drunk: '無', manager: '管理者A', location: EMPTY, locationRegistered: false, locationBlank: true },
+      { key: 't-2026-12-07T04:56:00Z', id: 't-2026-12-07T04:56:00Z', time: '13:56', crew: '山田', vehicle: '札幌 100 あ 1234', kind: 'その他', method: '対面点呼', drunk: '無', manager: '管理者A', location: EMPTY, locationRegistered: false, locationBlank: true },
+      { key: 't-2026-12-07T10:00:00Z', id: 't-2026-12-07T10:00:00Z', time: '19:00', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務後', method: EMPTY, drunk: '有 (0.30)', manager: EMPTY, location: EMPTY, locationRegistered: false, locationBlank: true },
     ])
   })
 
@@ -584,7 +592,7 @@ describe('midTenkos', () => {
 describe('vehicleBookRows', () => {
   it('運行の無い車両は乗務員を空にした車両だけの 1 行 (点呼の欄は全部空欄)', () => {
     expect(vehicleBookRows(vehicle(), DATE)).toEqual([
-      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '', slots: null },
+      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '', slots: null, rowKey: 'vehicle:0101', crewEntry: null, statusEntry: null },
     ])
   })
 
@@ -669,6 +677,9 @@ describe('buildBookView', () => {
       post: [BLANK],
       othersLabel: '',
       slots: null,
+      rowKey: null,
+      crewEntry: null,
+      statusEntry: null,
       reason: 'デジタコの運行なし',
     }])
     expect(view.unplacedNotice).toBe('営業所が決まらない車両が 2 台あります (営業所の対応表を登録してください)')
@@ -869,6 +880,117 @@ describe('dtakoShiftNotes', () => {
     expect(view.offices[0]!.notes).toEqual([
       '※1 1926 乗務前: — の 7:05 の点呼を参照 (理由: 乗り換え)',
       '山田: デジタコ 1926 4:18〜16:49 / 1926 16:50〜16:51',
+    ])
+  })
+})
+
+function entry<C>(content: C, over: Partial<EntryValue<C>> = {}): EntryValue<C> {
+  return { content, reason: '電話点呼', changed_by_name: '管理者甲', created_at: '2026-12-08T01:00:00Z', ...over }
+}
+
+describe('manualBookCell', () => {
+  it('全部の項目: 時刻の先頭の 0 を落とし、方法・検知器・酒気帯びに丸、備考は確認事項の後ろ', () => {
+    const e = entry<TenkoContent>({ time: '07:05', location: '釧路', method: 2, detector_used: true, drunk: false, checks: '良', manager_name: '管理者甲', note: '携帯で' })
+    const c = manualBookCell(e)
+    expect([c.time, c.location, c.checks, c.manager, c.drunkNote, c.manual, c.entry]).toEqual(['7:05', '釧路', '良 (備考: 携帯で)', '管理者甲', '', true, e])
+    expect([circled(c.method), circled(c.detector), circled(c.drunk)]).toEqual([['2'], ['有'], ['無']])
+  })
+
+  it('時刻だけ: ほかは空・丸なし。備考だけなら「(備考: …)」', () => {
+    const c = manualBookCell(entry<TenkoContent>({ time: '12:30' }))
+    expect([c.time, c.location, c.checks, c.manager]).toEqual(['12:30', '', '', ''])
+    expect([circled(c.method), circled(c.detector), circled(c.drunk)]).toEqual([[], [], []])
+    expect(manualBookCell(entry<TenkoContent>({ time: '12:30', note: 'メモ', drunk: true })).checks).toBe('(備考: メモ)')
+    expect(circled(manualBookCell(entry<TenkoContent>({ time: '12:30', drunk: true })).drunk)).toEqual(['有'])
+  })
+})
+
+describe('midCells', () => {
+  it('自動 (電話点呼。JST) と手書き (HH:MM) を時刻順に混ぜる', () => {
+    const auto = [tenko({ recorded_at: '2026-12-07T03:00:00Z', tenko_method: '電話点呼' })] // 12:00
+    const manual = [entry<TenkoContent>({ time: '15:00' }, { entry_key: 'b' }), entry<TenkoContent>({ time: '09:30' }, { entry_key: 'a' })]
+    const cells = midCells(auto, manual, DATE)
+    expect(cells.map(c => [c.time, c.manual])).toEqual([['9:30', true], ['12:00', false], ['15:00', true]])
+  })
+
+  it('どちらも無ければ空欄の 1 件', () => {
+    expect(midCells([], [], DATE)).toEqual([BLANK])
+  })
+})
+
+describe('手書きを優先して出す (vehicleBookRows)', () => {
+  it('乗務員・運行状況・乗務前・乗務後・中間の手書きは自動の値の代わりに出す', () => {
+    const entries = {
+      crew: entry({ name: '佐藤' }),
+      status: entry({ text: '休車' }),
+      pre: entry<TenkoContent>({ time: '06:00', method: 2 }),
+      post: entry<TenkoContent>({ time: '18:00' }),
+      mid: [entry<TenkoContent>({ time: '12:00' }, { entry_key: 'm1' })],
+    }
+    const [r] = vehicleBookRows(vehicle({
+      crews: [crew({
+        source: 'dtako',
+        operations: [op('U1')],
+        row_key: 'U1',
+        entries,
+        pre: tenko(),
+        pre_link: link(),
+        trips: [{ customer_name: '', origin: '札幌', dest: '旭川' }],
+      })],
+    }), DATE)
+    expect([r!.rowKey, r!.crew, r!.trips, r!.crewEntry, r!.statusEntry]).toEqual(['U1', '佐藤', ['休車'], entries.crew, entries.status])
+    expect([r!.pre[0]!.time, r!.pre[0]!.manual, r!.post[0]!.time, r!.mid.map(c => c.entry?.entry_key)]).toEqual(['6:00', true, '18:00', ['m1']])
+    // 手書きの欄には借りない (post は点呼も借りた記録も無いが、手書きがあるので借りられない)
+    expect([r!.slots!.pre.canBorrow, r!.slots!.post.canBorrow]).toEqual([false, false])
+  })
+
+  it('運行の無い車両の行は車両の row_key と手書き', () => {
+    const [r] = vehicleBookRows(vehicle({ entries: { crew: entry({ name: '鈴木' }), mid: [] } }), DATE)
+    expect([r!.rowKey, r!.crew]).toEqual(['vehicle:0101', '鈴木'])
+  })
+
+  it('手書きの欄は借りた点呼の印 (※) も備考も付けない', () => {
+    const view = buildBookView(book({
+      offices: [{
+        office_id: 'o1',
+        office_name: '本社',
+        company_name: null,
+        vehicles: [vehicle({
+          crews: [crew({
+            source: 'dtako',
+            operations: [op('U1')],
+            pre: tenko(),
+            pre_link: link(),
+            entries: { pre: entry<TenkoContent>({ time: '06:00' }), mid: [] },
+          })],
+        })],
+      }],
+    }), DATE)
+    expect(view.offices[0]!.notes).toEqual([])
+    expect(view.offices[0]!.rows[0]!.slots!.pre.mark).toBe('')
+  })
+})
+
+describe('isLocationBlank / 点呼一覧の場所', () => {
+  it('登録済みは空ではない。補った値・空・空白だけは空。記録の場所があれば空ではない', () => {
+    expect(isLocationBlank(tenko({ location: '本社', location_registered: true }))).toBe(false)
+    expect(isLocationBlank(tenko({ location: '本社', location_derived: true }))).toBe(true)
+    expect(isLocationBlank(tenko({ location: null }))).toBe(true)
+    expect(isLocationBlank(tenko({ location: ' ' }))).toBe(true)
+    expect(isLocationBlank(tenko({ location: '釧路' }))).toBe(false)
+  })
+
+  it('点呼一覧に場所 (無ければ「—」) と、登録済み・空の印', () => {
+    const items = collectTenkos([{
+      vehicle: '',
+      row: row({
+        pre: tenko({ location: '本社', location_registered: true }),
+        post: tenko({ recorded_at: '2026-12-07T10:00:00Z', location: '釧路', location_derived: true }),
+      }),
+    }], DATE)
+    expect(items.map(i => [i.location, i.locationRegistered, i.locationBlank])).toEqual([
+      ['本社', true, false],
+      ['釧路', false, true],
     ])
   })
 })

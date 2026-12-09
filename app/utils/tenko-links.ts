@@ -121,7 +121,7 @@ export function changedByName(username: string | null | undefined): string {
   return username.includes('@') ? username.split('@')[0]! : username
 }
 
-/** worker の 400 の error → 日本語 */
+/** worker の 400 の error → 日本語 (手で借りる・場所の登録・手書きで共通) */
 export const LINK_ERROR_MESSAGES: Record<string, string> = {
   invalid_body: '入力の形が正しくありません',
   invalid_kind: '欄の種類が正しくありません',
@@ -134,6 +134,11 @@ export const LINK_ERROR_MESSAGES: Record<string, string> = {
   invalid_employee: '乗務員が見つかりません',
   invalid_date: '日付が正しくありません',
   invalid_query: '問い合わせの形が正しくありません',
+  invalid_office: '選んだ営業所が見つかりません',
+  invalid_row_key: '書く行が分かりません',
+  invalid_slot: '書く欄の種類が正しくありません',
+  invalid_entry_key: '中間の欄の鍵が正しくありません',
+  invalid_content: '入力の形が正しくありません (時刻は HH:MM)',
 }
 
 export const SAVE_FAILED = '保存できませんでした。時間をおいてやり直してください'
