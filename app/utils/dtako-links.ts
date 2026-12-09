@@ -66,6 +66,12 @@ function wallClockMinute(wallClock: string): string {
   return wallClock.slice(0, 16).replace(' ', 'T')
 }
 
+/** `YYYY-MM-DD` (日時の先頭) を days 日ずらす。写し元: nuxt-dtako-admin `app/utils/fuel-intank.ts` `shiftDate` */
+function shiftDay(ymd: string, days: number): string {
+  const [y, m, d] = ymd.slice(0, 10).split('-').map(Number)
+  return new Date(Date.UTC(y!, m! - 1, d! + days)).toISOString().slice(0, 10)
+}
+
 /** デジタコの日報 (運行の詳細) の URL */
 export function dtakoReportUrl(unkoNo: string): string {
   return `${DTAKO_ORIGIN}/operations/${encodeURIComponent(unkoNo)}`
@@ -88,15 +94,16 @@ export function dvrMapUrl(t: DtakoLinkTarget, date: string): string | null {
 }
 
 /**
- * 日報を直す (`/daily-report-edit`) の URL。from は出庫の日 0:00、to は帰庫の日 23:59
- * (片方しか無ければもう片方の日、どちらも無ければ選んだ日)。乗務員名・車輌CD (1〜8 桁) は有るときだけ。
+ * 日報を直す (`/daily-report-edit`) の URL。from は出庫の日 0:00、to は帰庫の日の**翌日** 23:59
+ * (日報の一覧は読取日で絞るので、帰庫より後に読み取った運行を落とさない)。
+ * 片方しか無ければもう片方の日、どちらも無ければ選んだ日 (to はその翌日)。乗務員名・車輌CD (1〜8 桁) は有るときだけ。
  * 写し元: nuxt-dtako-admin `app/utils/fuel-intank.ts` `dailyReportEditQuery`
  */
 export function dailyReportEditUrl(t: DtakoLinkTarget, date: string): string {
   const out = t.garageOutAt || t.garageInAt
   const back = t.garageInAt || t.garageOutAt
   const from = out ? out.slice(0, 10) : date
-  const to = back ? back.slice(0, 10) : date
+  const to = shiftDay(back || date, 1)
   const query: Record<string, string> = { from: `${from}T00:00`, to: `${to}T23:59` }
   const driver = t.driver?.trim()
   if (driver) query.driver = driver

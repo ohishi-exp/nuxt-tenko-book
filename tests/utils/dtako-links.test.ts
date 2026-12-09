@@ -106,21 +106,22 @@ describe('dvrMapUrl', () => {
 })
 
 describe('dailyReportEditUrl', () => {
-  it('出庫の日 0:00 〜 帰庫の日 23:59・乗務員名・車輌CD', () => {
+  it('出庫の日 0:00 〜 帰庫の日の翌日 23:59・乗務員名・車輌CD', () => {
     const url = dailyReportEditUrl(target(), DATE)
     expect(url.startsWith(`${BASE}/daily-report-edit?`)).toBe(true)
-    expect(query(url)).toEqual({ from: '2026-12-08T00:00', to: '2026-12-09T23:59', driver: '山田 太郎', vehicleCd: '2158' })
+    expect(query(url)).toEqual({ from: '2026-12-08T00:00', to: '2026-12-10T23:59', driver: '山田 太郎', vehicleCd: '2158' })
   })
 
-  it('片方しか無ければもう片方の日、どちらも無ければ選んだ日', () => {
-    expect(query(dailyReportEditUrl(target({ garageOutAt: null }), DATE))).toMatchObject({ from: '2026-12-09T00:00', to: '2026-12-09T23:59' })
-    expect(query(dailyReportEditUrl(target({ garageInAt: null }), DATE))).toMatchObject({ from: '2026-12-08T00:00', to: '2026-12-08T23:59' })
-    expect(query(dailyReportEditUrl(target({ garageOutAt: null, garageInAt: null }), '2026-12-07'))).toMatchObject({ from: '2026-12-07T00:00', to: '2026-12-07T23:59' })
+  it('片方しか無ければもう片方の日、どちらも無ければ選んだ日 (to は翌日。月末・年末もまたぐ)', () => {
+    expect(query(dailyReportEditUrl(target({ garageOutAt: null }), DATE))).toMatchObject({ from: '2026-12-09T00:00', to: '2026-12-10T23:59' })
+    expect(query(dailyReportEditUrl(target({ garageInAt: null }), DATE))).toMatchObject({ from: '2026-12-08T00:00', to: '2026-12-09T23:59' })
+    expect(query(dailyReportEditUrl(target({ garageOutAt: null, garageInAt: null }), '2026-12-07'))).toMatchObject({ from: '2026-12-07T00:00', to: '2026-12-08T23:59' })
+    expect(query(dailyReportEditUrl(target({ garageOutAt: null, garageInAt: null }), '2026-12-31'))).toMatchObject({ from: '2026-12-31T00:00', to: '2027-01-01T23:59' })
   })
 
   it('乗務員名が空・車輌CD が無い / 9 桁以上なら付けない', () => {
-    expect(query(dailyReportEditUrl(target({ driver: ' ', vehicleCd: null }), DATE))).toEqual({ from: '2026-12-08T00:00', to: '2026-12-09T23:59' })
-    expect(query(dailyReportEditUrl(target({ driver: null, vehicleCd: '123456789' }), DATE))).toEqual({ from: '2026-12-08T00:00', to: '2026-12-09T23:59' })
+    expect(query(dailyReportEditUrl(target({ driver: ' ', vehicleCd: null }), DATE))).toEqual({ from: '2026-12-08T00:00', to: '2026-12-10T23:59' })
+    expect(query(dailyReportEditUrl(target({ driver: null, vehicleCd: '123456789' }), DATE))).toEqual({ from: '2026-12-08T00:00', to: '2026-12-10T23:59' })
     expect(query(dailyReportEditUrl(target({ vehicleCd: '0012345678' }), DATE)).vehicleCd).toBe('12345678')
   })
 })
