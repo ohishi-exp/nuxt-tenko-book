@@ -16,6 +16,7 @@ import {
   type VehicleBook,
   type VehicleRow,
 } from './tenko-book-table'
+import { crewLinkTarget, dtakoLinks, unassignedLinkTarget, vehicleLinkTarget, type DtakoLink } from './dtako-links'
 
 /** 運行の確認の 1 行 */
 export interface OperationRow {
@@ -32,6 +33,8 @@ export interface OperationRow {
   spans: string[]
   /** 運行の様子 (一番星) */
   trips: string[]
+  /** デジタコの画面へのリンク (日報・位置情報・日報を直す。有るものだけ) */
+  links: DtakoLink[]
 }
 
 export interface OperationUnassignedRow extends OperationRow {
@@ -57,7 +60,7 @@ export function operationSpans(ops: Operation[], date: string): string[] {
   return ops.map(o => `${formatDtakoWallClock(o.garage_out_at, date)}〜${formatDtakoWallClock(o.garage_in_at, date)}`)
 }
 
-function operationRow(key: string, vehicle: string, row: Row, ops: Operation[], date: string): OperationRow {
+function operationRow(key: string, vehicle: string, row: Row, ops: Operation[], date: string, links: DtakoLink[]): OperationRow {
   return {
     key,
     vehicle,
@@ -66,15 +69,16 @@ function operationRow(key: string, vehicle: string, row: Row, ops: Operation[], 
     garageIn: formatDtakoWallClock(row.garage_in_at, date),
     spans: operationSpans(ops, date),
     trips: formatTrips(row.trips),
+    links,
   }
 }
 
 /** 車両 1 台 → 行 (乗務員ごと。乗務員が居なければ「—」の 1 行) */
 export function vehicleOperationRows(v: VehicleRow, date: string): OperationRow[] {
   if (!v.crews.length) {
-    return [{ key: v.vehicle_cd, vehicle: v.vehicle_name, crew: EMPTY, garageOut: EMPTY, garageIn: EMPTY, spans: [], trips: [EMPTY] }]
+    return [{ key: v.vehicle_cd, vehicle: v.vehicle_name, crew: EMPTY, garageOut: EMPTY, garageIn: EMPTY, spans: [], trips: [EMPTY], links: dtakoLinks(vehicleLinkTarget(v), date) }]
   }
-  return v.crews.map(c => operationRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, c.operations, date))
+  return v.crews.map(c => operationRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, c.operations, date, dtakoLinks(crewLinkTarget(v, c), date)))
 }
 
 /** 一番星の取得の注意 */
@@ -93,7 +97,7 @@ export function buildOperationsView(book: VehicleBook, date: string): Operations
       rows: o.vehicles.flatMap(v => vehicleOperationRows(v, date)),
     })),
     unassigned: book.unassigned.map(u => ({
-      ...operationRow(u.row.employee_id, EMPTY, u.row, [], date),
+      ...operationRow(u.row.employee_id, EMPTY, u.row, [], date, dtakoLinks(unassignedLinkTarget(u), date)),
       reason: reasonLabel(u.reason),
     })),
     notices: ichibanNotices(book.ichiban),

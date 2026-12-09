@@ -72,6 +72,7 @@ describe('vehicleOperationRows', () => {
       garageIn: EMPTY,
       spans: [],
       trips: [EMPTY],
+      links: [{ label: '位置情報', icon: 'i-lucide-map-pin', url: 'https://dtako.ippoan.org/dvr-map?vehicle=101&at=2026-12-08T00%3A00' }],
     }])
   })
 
@@ -92,6 +93,11 @@ describe('vehicleOperationRows', () => {
       garageIn: '12/09 01:30',
       spans: [],
       trips: ['札幌→旭川'],
+      links: [
+        { label: 'デジタコの日報', icon: 'i-lucide-file-text', url: 'https://dtako.ippoan.org/operations/1' },
+        { label: '位置情報', icon: 'i-lucide-map-pin', url: 'https://dtako.ippoan.org/dvr-map?vehicle=101&at=2026-12-08T06%3A00' },
+        { label: '日報を直す', icon: 'i-lucide-pencil', url: 'https://dtako.ippoan.org/daily-report-edit?from=2026-12-08T00%3A00&to=2026-12-09T23%3A59&driver=%E5%B1%B1%E7%94%B0&vehicleCd=101' },
+      ],
     }])
   })
 })
@@ -124,7 +130,7 @@ describe('buildOperationsView', () => {
     expect(view.offices).toEqual([{
       key: 'o1',
       heading: '本社',
-      rows: [{ key: '0101/e1', vehicle: '札幌 100 あ 1234', crew: '山田', garageOut: EMPTY, garageIn: EMPTY, spans: ['—〜—', '—〜—'], trips: [EMPTY] }],
+      rows: [{ key: '0101/e1', vehicle: '札幌 100 あ 1234', crew: '山田', garageOut: EMPTY, garageIn: EMPTY, spans: ['—〜—', '—〜—'], trips: [EMPTY], links: expect.any(Array) }],
     }])
     expect(view.unassigned).toEqual([{
       key: 'e9',
@@ -134,8 +140,10 @@ describe('buildOperationsView', () => {
       garageIn: EMPTY,
       spans: [],
       trips: [EMPTY],
+      links: [{ label: '日報を直す', icon: 'i-lucide-pencil', url: expect.stringContaining('/daily-report-edit?from=2026-12-08T00%3A00&to=2026-12-08T23%3A59') }],
       reason: '車両の営業所が対応表に未登録',
     }])
+    expect(view.offices[0]!.rows[0]!.links.map(l => l.label)).toEqual(['デジタコの日報', '位置情報', '日報を直す'])
     expect(view.notices).toEqual(['一番星から運行の様子を取れませんでした'])
   })
 })

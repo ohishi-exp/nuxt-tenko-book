@@ -27,6 +27,7 @@ const td = 'border border-(--ui-border) px-2 py-1 align-top whitespace-nowrap'
           <th :class="th">出庫 (デジタコ)</th>
           <th :class="th">帰庫 (デジタコ)</th>
           <th :class="th">運行の様子 (一番星)</th>
+          <th :class="th" class="print:hidden">デジタコ</th>
         </tr>
       </thead>
       <tbody>
@@ -43,6 +44,21 @@ const td = 'border border-(--ui-border) px-2 py-1 align-top whitespace-nowrap'
           </template>
           <td :class="td">
             <div v-for="(t, i) in row.trips" :key="i">{{ t }}</div>
+          </td>
+          <td :class="td" class="print:hidden">
+            <div class="flex flex-wrap gap-1">
+              <UButton
+                v-for="l in row.links"
+                :key="l.label"
+                :to="l.url"
+                target="_blank"
+                :label="l.label"
+                :icon="l.icon"
+                size="xs"
+                color="neutral"
+                variant="outline"
+              />
+            </div>
           </td>
         </tr>
       </tbody>

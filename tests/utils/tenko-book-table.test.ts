@@ -654,6 +654,11 @@ describe('buildBookView', () => {
     expect(view.offices[0]!.rows[0]!.post[0]!.manager).toBe('管理者A')
     expect(view.offices[0]!.tenkos.map(t => [t.kind, t.crew, t.vehicle])).toEqual([['乗務後', '山田', '札幌 100 あ 1234']])
     expect(view.unassignedTenkos.map(t => [t.kind, t.crew, t.vehicle])).toEqual([['乗務前', '佐藤', EMPTY]])
+    expect(view.offices[0]!.links.map(l => [l.key, l.crew, l.links.map(x => x.label)])).toEqual([
+      ['0101/e1', '山田', ['位置情報', '日報を直す']],
+      ['0102', '', ['位置情報']],
+    ])
+    expect(view.unassignedLinks.map(l => [l.key, l.crew, l.links.map(x => x.label)])).toEqual([['e9', '佐藤', ['日報を直す']]])
     expect(view.unassigned).toEqual([{
       key: 'e9',
       vehicle: '',
@@ -670,7 +675,7 @@ describe('buildBookView', () => {
   })
 
   it('空の日', () => {
-    expect(buildBookView(book(), DATE)).toEqual({ offices: [], unassigned: [], unassignedTenkos: [], unplacedNotice: null })
+    expect(buildBookView(book(), DATE)).toEqual({ offices: [], unassigned: [], unassignedTenkos: [], unassignedLinks: [], unplacedNotice: null })
   })
 })
 

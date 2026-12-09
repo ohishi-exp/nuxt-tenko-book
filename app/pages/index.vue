@@ -10,6 +10,7 @@ import {
   type LinkKind,
   type TenkoListItem,
 } from '~/utils/tenko-book-table'
+import type { DtakoLinkRow } from '~/utils/dtako-links'
 import { borrowCandidates } from '~/utils/tenko-links'
 
 // 1 日分の点呼簿 (大石運輸倉庫の「点呼記録簿」の様式。営業所ごとの車両 + 所属未確定)。営業所で絞れる
@@ -54,9 +55,11 @@ function openHistory(row: BookRow, kind: LinkKind) {
 const listOpen = ref(false)
 const listTitle = ref('')
 const listItems = ref<TenkoListItem[]>([])
-function openList(heading: string, items: TenkoListItem[]) {
+const listLinks = ref<DtakoLinkRow[]>([])
+function openList(heading: string, items: TenkoListItem[], links: DtakoLinkRow[]) {
   listTitle.value = `点呼一覧 ${heading}`
   listItems.value = items
+  listLinks.value = links
   listOpen.value = true
 }
 
@@ -103,11 +106,11 @@ function print() {
           :office-name="o.officeName"
           :date-label="dateLabel"
           :notes="o.notes"
-          @others="openList(o.heading, o.tenkos)"
+          @others="openList(o.heading, o.tenkos, o.links)"
           @borrow="(row, kind) => openBorrow(o.key, row, kind)"
           @history="openHistory"
         >
-          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(o.heading, o.tenkos)" />
+          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(o.heading, o.tenkos, o.links)" />
         </BookTable>
         <template v-else>
           <h2 class="text-lg font-bold">{{ o.heading }}</h2>
@@ -122,14 +125,14 @@ function print() {
           office-name="所属未確定"
           :date-label="dateLabel"
           unassigned
-          @others="openList('所属未確定', view.unassignedTenkos)"
+          @others="openList('所属未確定', view.unassignedTenkos, view.unassignedLinks)"
         >
-          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList('所属未確定', view.unassignedTenkos)" />
+          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList('所属未確定', view.unassignedTenkos, view.unassignedLinks)" />
         </BookTable>
       </section>
     </template>
 
-    <TenkoListModal v-model:open="listOpen" :title="listTitle" :items="listItems" />
+    <TenkoListModal v-model:open="listOpen" :title="listTitle" :items="listItems" :links="listLinks" />
     <BorrowTenkoModal v-model:open="borrowOpen" :title="linkTitle" :target="linkSlot" :date="date" :candidates="candidates" @saved="load" />
     <TenkoLinkHistoryModal v-model:open="historyOpen" :title="linkTitle" :target="linkSlot" :date="date" @saved="load" />
   </div>

@@ -11,6 +11,8 @@
  * - 出庫・帰庫は「運行の確認」画面 (`operations-table.ts`) に出す
  */
 
+import { unassignedLinkRows, vehicleLinkRows, type DtakoLinkRow } from './dtako-links'
+
 /** 自己申告 (book.rs `SelfDeclaration`)。記録に無ければ null */
 export interface SelfDeclaration {
   illness: boolean | null
@@ -639,6 +641,8 @@ export interface BookSection {
   notes: string[]
   /** この営業所のその日の点呼の一覧 (モーダル) */
   tenkos: TenkoListItem[]
+  /** 点呼一覧のモーダルに並べるデジタコの画面へのリンク (車両 × 乗務員ごと) */
+  links: DtakoLinkRow[]
 }
 
 export interface BookView {
@@ -646,6 +650,8 @@ export interface BookView {
   unassigned: BookUnassignedRow[]
   /** 所属未確定の点呼の一覧 */
   unassignedTenkos: TenkoListItem[]
+  /** 所属未確定のデジタコの画面へのリンク */
+  unassignedLinks: DtakoLinkRow[]
   /** 営業所が決まらない車両の注意 (無ければ null) */
   unplacedNotice: string | null
 }
@@ -770,7 +776,8 @@ export function buildBookView(book: VehicleBook, date: string): BookView {
         rows,
         // 備考: 点呼を借りた ※ の行 → 同じ乗務員のデジタコが 2 行以上の行
         notes: [...markLinks(rows, vehicleNames), ...dtakoShiftNotes(o.vehicles, date)],
-          tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),
+        tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),
+        links: vehicleLinkRows(o.vehicles, date),
       }
     }),
     unassigned: book.unassigned.map(u => ({
@@ -778,6 +785,7 @@ export function buildBookView(book: VehicleBook, date: string): BookView {
       reason: reasonLabel(u.reason),
     })),
     unassignedTenkos: collectTenkos(book.unassigned.map(u => ({ row: u.row, vehicle: '' })), date),
+    unassignedLinks: unassignedLinkRows(book.unassigned, date),
     unplacedNotice: unplacedNotice(book.unplaced_vehicle_count),
   }
 }
