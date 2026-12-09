@@ -12,6 +12,7 @@
  */
 
 import { unassignedLinkRows, vehicleLinkRows, type DtakoLinkRow } from './dtako-links'
+import type { CrewContent, EntryValue, RowEntries, StatusContent, TenkoContent } from './tenko-book-entries'
 
 /** 自己申告 (book.rs `SelfDeclaration`)。記録に無ければ null */
 export interface SelfDeclaration {
@@ -39,7 +40,12 @@ export interface Tenko {
   temperature: number | null
   systolic: number | null
   diastolic: number | null
+  /** 場所 (後から登録した場所 → 記録の場所 → 空なら点呼の端末の営業所で補った値) */
   location: string | null
+  /** `location` を後から登録した場所にした (`POST /tenko-locations`) */
+  location_registered: boolean
+  /** `location` を端末の営業所で補った (記録の場所は空) */
+  location_derived: boolean
 }
 
 /** 一番星の運行 1 件 (book.rs `Trip`) */
@@ -99,6 +105,10 @@ export interface CrewRow extends Row {
   pre_link: LinkInfo | null
   /** 乗務後を手で借りた点呼に置き換えたとき */
   post_link: LinkInfo | null
+  /** 手書きの行の鍵 (デジタコの行 = 運行NO / 一番星だけの行 = `ichiban:<vehicle_cd>:<driver_cd>`) */
+  row_key: string
+  /** この行の手書き (vehicle_book.rs `apply_entries`) */
+  entries: RowEntries
 }
 
 /** 車両 1 台 (vehicle_book.rs `VehicleRow`) */
@@ -107,6 +117,10 @@ export interface VehicleRow {
   vehicle_name: string
   operated: boolean
   crews: CrewRow[]
+  /** 手書きの行の鍵 `vehicle:<vehicle_cd>` (運行の無い車両の行に書く) */
+  row_key: string
+  /** 車両の行の手書き */
+  entries: RowEntries
 }
 
 export interface OfficeVehicles {
@@ -465,6 +479,10 @@ export interface BookCell {
   drunkNote: string
   checks: string
   manager: string
+  /** 手書きの欄 (背景色で分かるようにする) */
+  manual: boolean
+  /** 手書きの中身 (直す・消す・履歴に使う。自動の欄は null) */
+  entry: EntryValue<TenkoContent> | null
 }
 
 /** 文字の列 (点呼時刻・場所・確認事項・点呼者) の中身。丸の列 (`method`・`alcohol`) と手書きの列は空 */
@@ -492,6 +510,8 @@ export function toBookCell(t: Tenko | null, date: string): BookCell {
       drunkNote: '',
       checks: '',
       manager: '',
+      manual: false,
+      entry: null,
     }
   }
   return {
@@ -504,7 +524,53 @@ export function toBookCell(t: Tenko | null, date: string): BookCell {
     checks: formatChecks(t),
     // IT 点呼の点呼者は手書き用に空ける
     manager: isItTenko(t.tenko_method) ? '' : t.manager_name || '',
+    manual: false,
+    entry: null,
   }
+}
+
+/** 有無の選択 (true = 有 / false = 無 / 無ければ丸なし) */
+function presenceChoices(v: boolean | undefined): Choice[] {
+  return choices(['有', '無'], v == null ? null : v ? '有' : '無')
+}
+
+/**
+ * 手書きの点呼 1 件 → 様式の欄 (時刻は「HH:MM」の時の先頭の 0 を落とす)。
+ * 備考 (note) は確認事項の後ろに「(備考: …)」
+ */
+export function manualBookCell(entry: EntryValue<TenkoContent>): BookCell {
+  const c = entry.content
+  const checks = c.checks ?? ''
+  return {
+    time: dropLeadingZero(c.time),
+    location: c.location ?? '',
+    method: choices(['1', '2', '3'], c.method == null ? null : String(c.method)),
+    detector: presenceChoices(c.detector_used),
+    drunk: presenceChoices(c.drunk),
+    drunkNote: '',
+    checks: c.note ? `${checks}${checks ? ' ' : ''}(備考: ${c.note})` : checks,
+    manager: c.manager_name ?? '',
+    manual: true,
+    entry,
+  }
+}
+
+/** 乗務前・乗務後の欄 (手書きがあれば手書き、無ければ点呼) */
+function phaseCell(t: Tenko | null, manual: EntryValue<TenkoContent> | undefined, date: string): BookCell {
+  return manual ? manualBookCell(manual) : toBookCell(t, date)
+}
+
+/**
+ * 中間の欄: 自動 (電話点呼) と手書きを時刻順に (点呼は JST の日時、手書きは選んだ日の「HH:MM」で並べる)。
+ * どちらも無ければ空欄の 1 件
+ */
+export function midCells(auto: Tenko[], manual: EntryValue<TenkoContent>[], date: string): BookCell[] {
+  const items = [
+    ...auto.map(t => ({ at: new Date(Date.parse(t.recorded_at) + JST_OFFSET_MS).toISOString().slice(0, 16), cell: toBookCell(t, date) })),
+    ...manual.map(e => ({ at: `${date}T${e.content.time}`, cell: manualBookCell(e) })),
+  ]
+  if (!items.length) return [toBookCell(null, date)]
+  return items.sort((a, b) => a.at.localeCompare(b.at)).map(i => i.cell)
 }
 
 /**
@@ -538,6 +604,12 @@ export interface BookRow {
   othersLabel: string
   /** デジタコの行 (運行NO がある行) の乗務前・乗務後の欄を手で借りる材料 (それ以外の行は null) */
   slots: Record<LinkKind, BookSlot> | null
+  /** 手書きの行の鍵 (所属未確定の行は書けないので null) */
+  rowKey: string | null
+  /** 乗務員の欄の手書き (無ければ null) */
+  crewEntry: EntryValue<CrewContent> | null
+  /** 運行状況の欄の手書き (無ければ null) */
+  statusEntry: EntryValue<StatusContent> | null
 }
 
 /** 乗務前・乗務後の欄 1 つを手で借りる材料 */
@@ -595,7 +667,8 @@ export function markLinks(rows: BookRow[], vehicleNames: Map<string, string>): s
   for (const r of rows) {
     for (const kind of LINK_KINDS) {
       const s = r.slots?.[kind]
-      if (!s?.link) continue
+      // 手書きの欄は手書きを出すので、借りた点呼の印も付けない
+      if (!s?.link || r[kind][0]!.manual) continue
       s.mark = `※${notes.length + 1}`
       const source = s.link.source_vehicle_cd == null ? null : vehicleNames.get(s.link.source_vehicle_cd) ?? null
       notes.push(linkNote(s.mark, r.vehicle, kind, source, r[kind][0]!.time, s.link.reason))
@@ -606,6 +679,7 @@ export function markLinks(rows: BookRow[], vehicleNames: Map<string, string>): s
 
 /** デジタコの行 (運行NO がある行) の乗務前・乗務後の欄の材料 (それ以外は null) */
 export function crewSlots(c: CrewRow, date: string): Record<LinkKind, BookSlot> | null {
+  // 手書きの欄には借りない
   const unkoNo = c.source === 'dtako' ? c.operations[0]?.unko_no : undefined
   if (!unkoNo) return null
   const slot = (kind: LinkKind): BookSlot => {
@@ -617,7 +691,7 @@ export function crewSlots(c: CrewRow, date: string): Record<LinkKind, BookSlot> 
       employeeId: c.employee_id,
       link,
       mark: '',
-      canBorrow: !t && !link,
+      canBorrow: !t && !link && !c.entries[kind],
       previousLabel: previousLabel(t ? formatBookTime(t.recorded_at, date) : ''),
     }
   }
@@ -692,6 +766,20 @@ export interface TenkoListItem {
   method: string
   drunk: string
   manager: string
+  /** 場所 (無ければ「—」。補った値も出す) */
+  location: string
+  /** 場所を後から登録した (「変更」と履歴) */
+  locationRegistered: boolean
+  /** 場所が空か補った値 (「場所を登録」を出す) */
+  locationBlank: boolean
+}
+
+/**
+ * 場所が空の点呼か (後から登録していなくて、記録の場所が空 = 空のままか端末の営業所で補った値)。
+ * 「場所を登録」と「場所が空の点呼が N 件」に使う
+ */
+export function isLocationBlank(t: Tenko): boolean {
+  return !t.location_registered && (t.location_derived || !t.location?.trim())
 }
 
 /** 点呼一覧の材料 (乗務員の行と、その行の車両名。所属未確定は空) */
@@ -732,6 +820,9 @@ export function collectTenkos(sources: TenkoSource[], date: string): TenkoListIt
       method: methodLabel(tenko.tenko_method),
       drunk: formatDrunk(tenko.alcohol_result, tenko.alcohol_value),
       manager: tenko.manager_name || EMPTY,
+      location: tenko.location?.trim() || EMPTY,
+      locationRegistered: tenko.location_registered,
+      locationBlank: isLocationBlank(tenko),
     }))
 }
 
@@ -740,26 +831,40 @@ function bookTrips(trips: Trip[]): string[] {
   return formatTrips(trips).filter(t => t !== EMPTY)
 }
 
-function bookRow(key: string, vehicle: string, row: Row | null, date: string, slots: BookRow['slots'] = null): BookRow {
+/** 手書きの無い行 (所属未確定の行) */
+const NO_ENTRIES: RowEntries = { mid: [] }
+
+/** 行の手書きの鍵と中身 (所属未確定の行は書けないので rowKey が null) */
+interface RowWrite {
+  rowKey: string | null
+  entries: RowEntries
+}
+
+/** 様式の 1 行。手書きがある欄は手書きを優先して出す (自動の値は出さない) */
+function bookRow(key: string, vehicle: string, row: Row | null, date: string, write: RowWrite, slots: BookRow['slots'] = null): BookRow {
   const others = row ? otherTenkos(row) : []
   const mid = row ? midTenkos(row) : []
+  const e = write.entries
   return {
     key,
     vehicle,
-    crew: row?.name ?? '',
-    trips: bookTrips(row?.trips ?? []),
-    pre: [toBookCell(row?.pre ?? null, date)],
-    mid: mid.length ? mid.map(t => toBookCell(t, date)) : [toBookCell(null, date)],
-    post: [toBookCell(row?.post ?? null, date)],
+    crew: e.crew?.content.name ?? row?.name ?? '',
+    trips: e.status ? [e.status.content.text] : bookTrips(row?.trips ?? []),
+    pre: [phaseCell(row?.pre ?? null, e.pre, date)],
+    mid: midCells(mid, e.mid, date),
+    post: [phaseCell(row?.post ?? null, e.post, date)],
     othersLabel: othersLabel(others.length - mid.length),
     slots,
+    rowKey: write.rowKey,
+    crewEntry: e.crew ?? null,
+    statusEntry: e.status ?? null,
   }
 }
 
-/** 車両 1 台 → 様式の行 (乗務員ごとに 1 行。乗務員が居なければ乗務員を空にした 1 行) */
+/** 車両 1 台 → 様式の行 (乗務員ごとに 1 行。乗務員が居なければ乗務員を空にした 1 行 = 車両の行の手書き) */
 export function vehicleBookRows(v: VehicleRow, date: string): BookRow[] {
-  if (!v.crews.length) return [bookRow(v.vehicle_cd, v.vehicle_name, null, date)]
-  return v.crews.map(c => bookRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, date, crewSlots(c, date)))
+  if (!v.crews.length) return [bookRow(v.vehicle_cd, v.vehicle_name, null, date, { rowKey: v.row_key, entries: v.entries })]
+  return v.crews.map(c => bookRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, date, { rowKey: c.row_key, entries: c.entries }, crewSlots(c, date)))
 }
 
 /** 応答 → 点呼記録簿の画面 (営業所ごとの表 + 所属未確定 + 注意)。date は選んだ日 */
@@ -781,7 +886,7 @@ export function buildBookView(book: VehicleBook, date: string): BookView {
       }
     }),
     unassigned: book.unassigned.map(u => ({
-      ...bookRow(u.row.employee_id, '', u.row, date),
+      ...bookRow(u.row.employee_id, '', u.row, date, { rowKey: null, entries: NO_ENTRIES }),
       reason: reasonLabel(u.reason),
     })),
     unassignedTenkos: collectTenkos(book.unassigned.map(u => ({ row: u.row, vehicle: '' })), date),

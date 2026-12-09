@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { HISTORY_FAILED, linkErrorMessage, linkHistoryItems, type LinkHistoryItem } from '~/utils/tenko-links'
+import { HISTORY_FAILED, linkBody, linkErrorMessage, linkHistoryItems, type LinkHistoryItem } from '~/utils/tenko-links'
 import type { BookSlot } from '~/utils/tenko-book-table'
 
 // 手で借りた欄 (※ の印) の履歴と「借りるのをやめる」(理由は必須)
@@ -16,7 +16,7 @@ const emit = defineEmits<{
 }>()
 
 const api = useTenkoBookApi()
-const { saving, error, save } = useTenkoLinkSave()
+const { saving, error, run } = useBookWrite()
 const items = ref<LinkHistoryItem[]>([])
 const loading = ref(false)
 const loadError = ref('')
@@ -53,7 +53,8 @@ const canCancel = computed(() => !!props.target && !!reason.value.trim() && !sav
 
 async function cancelLink() {
   if (!props.target || !canCancel.value) return
-  if (await save(props.target, props.date, null, reason.value)) {
+  const target = props.target
+  if (await run(name => api.postTenkoLink(linkBody(target, props.date, null, reason.value, name)))) {
     open.value = false
     emit('saved')
   }

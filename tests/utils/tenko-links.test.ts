@@ -32,6 +32,8 @@ function tenko(id: string, recorded_at: string, over: Partial<Tenko> = {}): Tenk
     systolic: null,
     diastolic: null,
     location: null,
+    location_registered: false,
+    location_derived: false,
     ...over,
   }
 }
@@ -53,7 +55,7 @@ function row(over: Partial<Row> = {}): Row {
 }
 
 function crew(over: Partial<CrewRow> = {}): CrewRow {
-  return { ...row(), source: 'dtako', operations: [], pre_link: null, post_link: null, ...over }
+  return { ...row(), source: 'dtako', operations: [], pre_link: null, post_link: null, row_key: 'U0', entries: { mid: [] }, ...over }
 }
 
 describe('borrowCandidates', () => {
@@ -67,14 +69,14 @@ describe('borrowCandidates', () => {
       office_name: '本社',
       company_name: null,
       vehicles: [
-        { vehicle_cd: '0101', vehicle_name: '札幌 100 あ 3829', operated: true, crews: [crew({ pre: A }), crew({ employee_id: 'e2', name: '鈴木', pre: tenko('x', '2026-12-06T21:00:00Z') })] },
-        { vehicle_cd: '0102', vehicle_name: '札幌 100 あ 3834', operated: true, crews: [crew({ post: B, others: [A] })] },
+        { vehicle_cd: '0101', vehicle_name: '札幌 100 あ 3829', operated: true, row_key: 'vehicle:0101', entries: { mid: [] }, crews: [crew({ pre: A }), crew({ employee_id: 'e2', name: '鈴木', pre: tenko('x', '2026-12-06T21:00:00Z') })] },
+        { vehicle_cd: '0102', vehicle_name: '札幌 100 あ 3834', operated: true, row_key: 'vehicle:0102', entries: { mid: [] }, crews: [crew({ post: B, others: [A] })] },
       ],
     }, {
       office_id: 'o2',
       office_name: '北九州',
       company_name: null,
-      vehicles: [{ vehicle_cd: '0201', vehicle_name: '北九州 1', operated: true, crews: [crew({ pre: tenko('z', '2026-12-06T23:00:00Z') })] }],
+      vehicles: [{ vehicle_cd: '0201', vehicle_name: '北九州 1', operated: true, row_key: 'vehicle:0201', entries: { mid: [] }, crews: [crew({ pre: tenko('z', '2026-12-06T23:00:00Z') })] }],
     }],
     unassigned: [{ row: row({ others: [C] }), ichiban_dept: null, dtako_office: null, reason: 'no_vehicle' }],
     unplaced_vehicle_count: 0,
@@ -132,6 +134,9 @@ describe('linkErrorMessage', () => {
     expect(linkErrorMessage({ status: 400, data: { error: 'employee_mismatch' } })).toBe('選んだ点呼は別の乗務員のものです')
     expect(linkErrorMessage({ statusCode: 400, data: { error: 'invalid_reason' } })).toBe(LINK_ERROR_MESSAGES.invalid_reason)
     expect(linkErrorMessage({ status: 400, data: { error: 'unknown_code' } })).toBe('入力が正しくありません')
+    // 場所の登録・手書きの 400 も日本語に
+    expect(linkErrorMessage({ status: 400, data: { error: 'invalid_office' } })).toBe('選んだ営業所が見つかりません')
+    expect(linkErrorMessage({ status: 400, data: { error: 'invalid_content' } })).toBe('入力の形が正しくありません (時刻は HH:MM)')
     expect(linkErrorMessage({ status: 400, data: { error: 1 } })).toBe('入力が正しくありません')
     expect(linkErrorMessage({ status: 400 })).toBe('入力が正しくありません')
   })

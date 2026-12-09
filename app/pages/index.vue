@@ -10,8 +10,14 @@ import {
   type LinkKind,
   type TenkoListItem,
 } from '~/utils/tenko-book-table'
-import type { DtakoLinkRow } from '~/utils/dtako-links'
 import { borrowCandidates } from '~/utils/tenko-links'
+import { blankLocationCount, blankLocationNotice, locationOfficeOptions } from '~/utils/tenko-locations'
+import {
+  ENTRY_SLOT_LABELS,
+  PRINT_MANUAL_COLOR_KEY,
+  parsePrintManualColor,
+  type EntryTarget,
+} from '~/utils/tenko-book-entries'
 
 // 1 日分の点呼簿 (大石運輸倉庫の「点呼記録簿」の様式。営業所ごとの車両 + 所属未確定)。営業所で絞れる
 const { date, book, loading, error, load, move } = useVehicleBook()
@@ -51,17 +57,87 @@ function openHistory(row: BookRow, kind: LinkKind) {
   historyOpen.value = true
 }
 
-// 点呼一覧のモーダル
+// 点呼一覧のモーダル (営業所の key か所属未確定。読み直した後も今の点呼簿から引く)
+const UNASSIGNED_LIST = 'unassigned'
 const listOpen = ref(false)
-const listTitle = ref('')
-const listItems = ref<TenkoListItem[]>([])
-const listLinks = ref<DtakoLinkRow[]>([])
-function openList(heading: string, items: TenkoListItem[], links: DtakoLinkRow[]) {
-  listTitle.value = `点呼一覧 ${heading}`
-  listItems.value = items
-  listLinks.value = links
+const listKey = ref('')
+const listData = computed(() => {
+  const v = view.value
+  if (!v) return { title: '', items: [], links: [] }
+  if (listKey.value === UNASSIGNED_LIST) return { title: '点呼一覧 所属未確定', items: v.unassignedTenkos, links: v.unassignedLinks }
+  const o = v.offices.find(x => x.key === listKey.value)
+  return o ? { title: `点呼一覧 ${o.heading}`, items: o.tenkos, links: o.links } : { title: '', items: [], links: [] }
+})
+function openList(key: string) {
+  listKey.value = key
   listOpen.value = true
 }
+
+// 点呼の場所の登録 (1 件) と、端末の営業所でまとめて登録
+const locationOpen = ref(false)
+const locationTarget = ref<TenkoListItem | null>(null)
+const locationOffices = computed(() => book.value ? locationOfficeOptions(book.value) : [])
+function openLocation(item: TenkoListItem) {
+  locationTarget.value = item
+  locationOpen.value = true
+}
+const blankCount = computed(() => book.value ? blankLocationCount(book.value) : 0)
+const blankNotice = computed(() => blankLocationNotice(blankCount.value))
+const bulkOpen = ref(false)
+const bulkMessage = ref('')
+watch(date, () => {
+  bulkMessage.value = ''
+})
+function onBulkSaved(message: string) {
+  bulkMessage.value = message
+  load()
+}
+
+// 手書き: 書く / 直す と、履歴 (直す・消す)
+const writeOpen = ref(false)
+const entryHistoryOpen = ref(false)
+const entryTarget = ref<EntryTarget | null>(null)
+const entryTitle = ref('')
+/** 欄の名前 (「3834 山田 の乗務前」) */
+const entryLabel = ref('')
+function rowLabel(row: BookRow, target: EntryTarget): string {
+  return [vehicleNumber(row.vehicle), row.crew, `の${ENTRY_SLOT_LABELS[target.slot]}`].filter(Boolean).join(' ')
+}
+function openWrite(row: BookRow, target: EntryTarget) {
+  entryLabel.value = rowLabel(row, target)
+  editEntry(target)
+}
+function openEntryHistory(row: BookRow, target: EntryTarget) {
+  entryTarget.value = target
+  entryLabel.value = rowLabel(row, target)
+  entryTitle.value = `${entryLabel.value}の手書きの履歴`
+  entryHistoryOpen.value = true
+}
+/** 書く / 直す の入力を開く (履歴の「直す」からも) */
+function editEntry(target: EntryTarget) {
+  entryTarget.value = target
+  entryTitle.value = `${entryLabel.value}を${target.content ? '直す' : '手で書く'}`
+  writeOpen.value = true
+}
+
+// 印刷で手書きの欄に色を付けるか (既定は付けない。最後の選択を覚える)
+function readPrintManualColor(): boolean {
+  try {
+    return parsePrintManualColor(localStorage.getItem(PRINT_MANUAL_COLOR_KEY))
+  }
+  catch {
+    return false
+  }
+}
+const printManualColor = ref(readPrintManualColor())
+watch(printManualColor, (v) => {
+  try {
+    localStorage.setItem(PRINT_MANUAL_COLOR_KEY, v ? '1' : '0')
+  }
+  catch {
+    // 覚えられなくてもこの画面では効く
+  }
+})
 
 function print() {
   window.print()
@@ -69,7 +145,7 @@ function print() {
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="space-y-4" :class="{ 'print-manual-color': printManualColor }">
     <div class="flex flex-wrap items-center justify-between gap-2 print:hidden">
       <div class="flex flex-wrap items-baseline gap-x-4">
         <h1 class="text-xl font-bold">点呼簿</h1>
@@ -86,6 +162,7 @@ function print() {
           :ui="{ value: 'whitespace-normal', content: 'min-w-fit max-w-(--reka-select-content-available-width)', itemLabel: 'whitespace-normal' }"
         />
         <UButton label="印刷" icon="i-lucide-printer" color="neutral" variant="outline" :disabled="!view" @click="print" />
+        <UCheckbox v-model="printManualColor" label="手書きの欄に色を付けて印刷" />
       </div>
     </div>
 
@@ -100,6 +177,13 @@ function print() {
         </template>
       </UAlert>
 
+      <UAlert v-if="blankNotice" color="info" variant="subtle" icon="i-lucide-map-pin" class="print:hidden" :title="blankNotice">
+        <template #actions>
+          <UButton label="端末の営業所でまとめて登録" size="xs" color="neutral" variant="outline" @click="bulkOpen = true" />
+        </template>
+      </UAlert>
+      <UAlert v-if="bulkMessage" color="success" variant="subtle" icon="i-lucide-check" class="print:hidden" :title="bulkMessage" />
+
       <p v-if="view.offices.length === 0 && view.unassigned.length === 0" class="text-(--ui-text-muted)">
         この日の記録はありません
       </p>
@@ -112,11 +196,13 @@ function print() {
           :office-name="o.officeName"
           :date-label="dateLabel"
           :notes="o.notes"
-          @others="openList(o.heading, o.tenkos, o.links)"
+          @others="openList(o.key)"
           @borrow="(row, kind) => openBorrow(o.key, row, kind)"
           @history="openHistory"
+          @write="openWrite"
+          @entry-history="openEntryHistory"
         >
-          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(o.heading, o.tenkos, o.links)" />
+          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(o.key)" />
         </BookTable>
         <template v-else>
           <h2 class="text-lg font-bold">{{ o.heading }}</h2>
@@ -131,14 +217,18 @@ function print() {
           office-name="所属未確定"
           :date-label="dateLabel"
           unassigned
-          @others="openList('所属未確定', view.unassignedTenkos, view.unassignedLinks)"
+          @others="openList(UNASSIGNED_LIST)"
         >
-          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList('所属未確定', view.unassignedTenkos, view.unassignedLinks)" />
+          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(UNASSIGNED_LIST)" />
         </BookTable>
       </section>
     </template>
 
-    <TenkoListModal v-model:open="listOpen" :title="listTitle" :items="listItems" :links="listLinks" />
+    <TenkoListModal v-model:open="listOpen" :title="listData.title" :items="listData.items" :links="listData.links" @location="openLocation" />
+    <TenkoLocationModal v-model:open="locationOpen" :target="locationTarget" :offices="locationOffices" @saved="load" />
+    <BulkLocationModal v-model:open="bulkOpen" :date="date" :count="blankCount" @saved="onBulkSaved" />
+    <EntryEditModal v-model:open="writeOpen" :title="entryTitle" :target="entryTarget" :date="date" @saved="load" />
+    <EntryHistoryModal v-model:open="entryHistoryOpen" :title="entryTitle" :target="entryTarget" :date="date" @saved="load" @edit="editEntry" />
     <BorrowTenkoModal v-model:open="borrowOpen" :title="linkTitle" :target="linkSlot" :date="date" :candidates="candidates" @saved="load" />
     <TenkoLinkHistoryModal v-model:open="historyOpen" :title="linkTitle" :target="linkSlot" :date="date" @saved="load" />
   </div>

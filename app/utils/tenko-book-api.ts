@@ -10,6 +10,8 @@
 import type { VehicleBook } from './tenko-book-table'
 import type { OfficeSources, SourceKind } from './office-sources'
 import type { TenkoLinkBody, TenkoLinkHistory, TenkoLinksResponse } from './tenko-links'
+import type { BulkLocationBody, BulkLocationResult, LocationBody, LocationHistory, LocationsResponse } from './tenko-locations'
+import type { EntriesResponse, EntryBody, EntryHistory, EntrySlot } from './tenko-book-entries'
 
 export const API_BASE = '/api/proxy/api'
 export const TENKO_BOOK_BASE = `${API_BASE}/tenko-book`
@@ -111,6 +113,32 @@ export function createTenkoBookApi(fetcher: Fetcher) {
         query: { date, unko_no: unkoNo, employee_id: employeeId },
       })
       return res.links
+    },
+    /** 点呼の場所 (営業所) を登録する (`office_id: null` で登録をやめる) */
+    async postTenkoLocation(body: LocationBody): Promise<void> {
+      await fetcher(`${TENKO_BOOK_BASE}/tenko-locations`, { method: 'POST', body })
+    },
+    /** その日の場所が空の点呼を、端末の営業所でまとめて登録する */
+    postTenkoLocationsBulk(body: BulkLocationBody): Promise<BulkLocationResult> {
+      return fetcher<BulkLocationResult>(`${TENKO_BOOK_BASE}/tenko-locations/bulk`, { method: 'POST', body })
+    },
+    /** その点呼の場所の登録の履歴 (新しい順) */
+    async tenkoLocations(tenkoRecordId: string): Promise<LocationHistory[]> {
+      const res = await fetcher<LocationsResponse>(`${TENKO_BOOK_BASE}/tenko-locations`, {
+        query: { tenko_record_id: tenkoRecordId },
+      })
+      return res.locations
+    },
+    /** 点呼簿の欄に手で書く (`content: null` で手書きを消す) */
+    async postEntry(body: EntryBody): Promise<void> {
+      await fetcher(`${TENKO_BOOK_BASE}/entries`, { method: 'POST', body })
+    },
+    /** その欄の手書きの履歴 (新しい順)。entryKey は中間だけ */
+    async entries(date: string, rowKey: string, slot: EntrySlot, entryKey: string): Promise<EntryHistory[]> {
+      const query: Record<string, string> = { date, row_key: rowKey, slot }
+      if (entryKey) query.entry_key = entryKey
+      const res = await fetcher<EntriesResponse>(`${TENKO_BOOK_BASE}/entries`, { query })
+      return res.entries
     },
   }
 }

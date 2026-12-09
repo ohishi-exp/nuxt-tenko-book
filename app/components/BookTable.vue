@@ -5,12 +5,14 @@ import {
   DETECTOR_NOTE,
   cellText,
   phaseSpan,
+  type BookCell,
   type BookRow,
   type BookSlot,
   type BookUnassignedRow,
   type LinkKind,
   type PhaseKey,
 } from '~/utils/tenko-book-table'
+import { crewTarget, newMidTarget, statusTarget, tenkoTarget, type EntryTarget } from '~/utils/tenko-book-entries'
 
 // 大石運輸倉庫の「点呼記録簿」1 枚 (営業所 1 つ分、または所属未確定)。
 // 上部 (会社名・タイトル・押印欄・日付・伝達事項) と表。印刷でも営業所ごとにこの形で出す
@@ -32,7 +34,30 @@ const emit = defineEmits<{
   borrow: [row: BookRow, kind: LinkKind]
   /** 借りた欄の印 (※1) が押された (履歴とやめる) */
   history: [row: BookRow, kind: LinkKind]
+  /** 「書く」「追加」が押された (手書きの入力) */
+  write: [row: BookRow, target: EntryTarget]
+  /** 手書きの欄が押された (手書きの履歴と直す・消す) */
+  entryHistory: [row: BookRow, target: EntryTarget]
 }>()
+
+/** 欄の手書きの入力を開く (書けない行は何もしない) */
+function openWrite(row: BookRow, target: EntryTarget | null) {
+  if (target) emit('write', row, target)
+}
+
+function openEntryHistory(row: BookRow, target: EntryTarget | null) {
+  if (target) emit('entryHistory', row, target)
+}
+
+/** 点呼の欄 1 件の手書きの材料 */
+function cellTarget(row: BookRow, key: PhaseKey, c: BookCell): EntryTarget | null {
+  return tenkoTarget(row, key, c)
+}
+
+/** 中間に 1 件足す (鍵は画面が振る) */
+function addMid(row: BookRow) {
+  openWrite(row, newMidTarget(row, crypto.randomUUID()))
+}
 
 /** 乗務前・乗務後の点呼時刻の欄の、手で借りる材料 (中間・デジタコでない行は null) */
 function slotOf(row: BookRow, key: PhaseKey, column: string): BookSlot | null {
@@ -134,9 +159,19 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
         <tbody>
           <tr v-for="row in rows" :key="row.key">
             <td :class="[td, 'print-nowrap']">{{ row.vehicle }}</td>
-            <td :class="[td, 'print-nowrap']">
+            <td :class="[td, 'print-nowrap', { 'book-manual': !!row.crewEntry }]">
               <div class="flex items-baseline gap-2">
-                <span>{{ row.crew }}</span>
+                <button v-if="row.crewEntry" type="button" class="text-left" @click="openEntryHistory(row, crewTarget(row))">{{ row.crew }}</button>
+                <span v-else>{{ row.crew }}</span>
+                <UButton
+                  v-if="row.rowKey && !row.crewEntry"
+                  label="書く"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  class="print:hidden"
+                  @click="openWrite(row, crewTarget(row))"
+                />
                 <button
                   v-if="row.othersLabel"
                   type="button"
@@ -147,28 +182,48 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
                 </button>
               </div>
             </td>
-            <td :class="td">
-              <div v-for="t in row.trips" :key="t">{{ t }}</div>
+            <td :class="[td, { 'book-manual': !!row.statusEntry }]">
+              <button v-if="row.statusEntry" type="button" class="text-left whitespace-pre-line" @click="openEntryHistory(row, statusTarget(row))">{{ row.trips[0] }}</button>
+              <template v-else>
+                <div v-for="t in row.trips" :key="t">{{ t }}</div>
+              </template>
+              <UButton
+                v-if="row.rowKey && !row.statusEntry"
+                label="書く"
+                size="xs"
+                color="neutral"
+                variant="ghost"
+                class="print:hidden"
+                @click="openWrite(row, statusTarget(row))"
+              />
             </td>
             <template v-for="p in BOOK_PHASES" :key="p.key">
               <template v-for="col in p.columns" :key="`${p.key}-${col}`">
                 <template v-if="col === 'alcohol'">
                   <td :class="td">
-                    <div v-for="(c, i) in row[p.key]" :key="i"><ChoiceMarks :choices="c.detector" /></div>
+                    <div v-for="(c, i) in row[p.key]" :key="i" :class="{ 'book-manual': c.manual }"><ChoiceMarks :choices="c.detector" /></div>
                   </td>
                   <td :class="td">
-                    <div v-for="(c, i) in row[p.key]" :key="i">
+                    <div v-for="(c, i) in row[p.key]" :key="i" :class="{ 'book-manual': c.manual }">
                       <ChoiceMarks :choices="c.drunk" />
                       <span v-if="c.drunkNote" class="ml-1 text-[0.8em]">{{ c.drunkNote }}</span>
                     </div>
                   </td>
                 </template>
                 <td v-else-if="col === 'method'" :class="td">
-                  <div v-for="(c, i) in row[p.key]" :key="i"><ChoiceMarks :choices="c.method" /></div>
+                  <div v-for="(c, i) in row[p.key]" :key="i" :class="{ 'book-manual': c.manual }"><ChoiceMarks :choices="c.method" /></div>
                 </td>
                 <td v-else :class="td">
-                  <div v-for="(c, i) in row[p.key]" :key="i" class="min-h-[1.5em]">
-                    {{ cellText(c, col) }}
+                  <div v-for="(c, i) in row[p.key]" :key="i" class="min-h-[1.5em]" :class="{ 'book-manual': c.manual }">
+                    <button
+                      v-if="c.manual && col === 'time'"
+                      type="button"
+                      class="text-left"
+                      @click="openEntryHistory(row, cellTarget(row, p.key, c))"
+                    >
+                      {{ cellText(c, col) }}
+                    </button>
+                    <template v-else>{{ cellText(c, col) }}</template>
                     <button
                       v-if="slotOf(row, p.key, col)?.mark"
                       type="button"
@@ -186,7 +241,26 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
                       class="print:hidden"
                       @click="openBorrow(row, p.key)"
                     />
+                    <UButton
+                      v-if="col === 'time' && p.key !== 'mid' && row.rowKey && !c.manual"
+                      label="書く"
+                      size="xs"
+                      color="neutral"
+                      variant="ghost"
+                      class="print:hidden"
+                      @click="openWrite(row, cellTarget(row, p.key, c))"
+                    />
                   </div>
+                  <UButton
+                    v-if="col === 'time' && p.key === 'mid' && row.rowKey"
+                    label="追加"
+                    icon="i-lucide-plus"
+                    size="xs"
+                    color="neutral"
+                    variant="ghost"
+                    class="print:hidden"
+                    @click="addMid(row)"
+                  />
                 </td>
               </template>
             </template>
