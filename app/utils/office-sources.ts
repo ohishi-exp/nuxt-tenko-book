@@ -5,13 +5,20 @@
  * - 登録は `PUT /office-sources/{source}/{code}` body `{office_id}`、未設定に戻すのは `DELETE` 同じ path
  */
 import { errorStatus } from './tenko-book-api'
-import { officeHeading, type OfficeSourceEntry } from './tenko-book-table'
+import { officeHeading } from './tenko-book-table'
 
 export type SourceKind = 'ichiban_dept' | 'dtako_office'
 
 export interface CodeName {
   code: string
   name: string
+}
+
+/** 対応表の登録 1 件 */
+export interface OfficeSourceEntry {
+  source: string
+  code: string
+  office_id: string
 }
 
 export interface OfficeSources {

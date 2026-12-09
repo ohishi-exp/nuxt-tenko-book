@@ -7,7 +7,7 @@
  * fetch の実体は引数で受ける (画面は $fetch、テストは偽物)。
  */
 
-import type { Book } from './tenko-book-table'
+import type { VehicleBook } from './tenko-book-table'
 import type { OfficeSources, SourceKind } from './office-sources'
 
 export const API_BASE = '/api/proxy/api'
@@ -84,9 +84,9 @@ export function createTenkoBookApi(fetcher: Fetcher) {
     me(): Promise<Me> {
       return fetcher<Me>(`${TENKO_BOOK_BASE}/me`)
     },
-    /** 1 日分の点呼簿 (営業所ごと + 所属未確定)。date は JST の YYYY-MM-DD */
-    book(date: string): Promise<Book> {
-      return fetcher<Book>(`${TENKO_BOOK_BASE}/book`, { query: { date } })
+    /** 1 日分の点呼簿 (営業所ごとの車両 + 所属未確定)。date は JST の YYYY-MM-DD */
+    vehicleBook(date: string): Promise<VehicleBook> {
+      return fetcher<VehicleBook>(`${TENKO_BOOK_BASE}/vehicle-book`, { query: { date } })
     },
     /** 営業所の対応表と選択肢 */
     officeSources(): Promise<OfficeSources> {

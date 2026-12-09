@@ -105,12 +105,12 @@ describe('createAuthedFetcher', () => {
   })
 })
 
-describe('book / office-sources', () => {
-  it('book は /book に date を query で渡す', async () => {
-    const book = { date: '2026-12-07', offices: [], unassigned: [], ichiban: { ok: true, truncated: false } }
+describe('vehicle-book / office-sources', () => {
+  it('vehicleBook は /vehicle-book に date を query で渡す', async () => {
+    const book = { date: '2026-12-07', offices: [], unassigned: [], unplaced_vehicle_count: 0, ichiban: { ok: true, truncated: false } }
     const { fetcher, calls } = fakeFetcher(book)
-    await expect(createTenkoBookApi(fetcher).book('2026-12-07')).resolves.toEqual(book)
-    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/book', options: { query: { date: '2026-12-07' } } }])
+    await expect(createTenkoBookApi(fetcher).vehicleBook('2026-12-07')).resolves.toEqual(book)
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/vehicle-book', options: { query: { date: '2026-12-07' } } }])
   })
 
   it('officeSources は /office-sources を叩く', async () => {

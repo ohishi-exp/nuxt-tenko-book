@@ -78,7 +78,7 @@ const td = 'border border-(--ui-border) px-2 py-1 whitespace-nowrap'
         <ULink to="/" class="text-sm text-(--ui-text-muted) underline">← 点呼簿へ戻る</ULink>
         <h1 class="text-xl font-bold">営業所の対応表</h1>
         <p class="text-sm text-(--ui-text-muted)">一番星の部門とデジタコの営業所が、どの点呼の営業所に当たるかを選びます。</p>
-        <p class="text-sm text-(--ui-text-muted)">一番星の部門とデジタコの営業所の両方を登録してください。片方だけでは点呼簿の営業所の表に入りません。</p>
+        <p class="text-sm text-(--ui-text-muted)">点呼簿の車両は、直近の運行のデジタコの営業所をここで点呼の営業所に対応させて、営業所の表に入ります。</p>
       </div>
       <UButton
         label="再読み込み"

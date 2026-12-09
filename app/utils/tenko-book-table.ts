@@ -1,14 +1,21 @@
 /**
- * 1 日分の点呼簿 (営業所ごとの表) を組み立てる。
+ * 1 日分の点呼簿を、全ト協の「点呼記録簿」記入例の列で組み立てる。
  *
- * - 応答は rust-tenko-book-worker の `GET /api/tenko-book/book?date=YYYY-MM-DD`
- *   (crates/tenko-book/src/book.rs の `Book`)
+ * - 応答は rust-tenko-book-worker の `GET /api/tenko-book/vehicle-book?date=YYYY-MM-DD`
+ *   (crates/tenko-book/src/vehicle_book.rs の `VehicleBook`。点呼の中身は book.rs の `Tenko`)
+ * - 1 行 = 営業所の車両 × 乗務員 (運行の無い車両は乗務員名を空にして車両だけ)
  * - 点呼の時刻 (`recorded_at`) は本物の UTC。表示は JST、日付の境目も JST
- * - デジタコの出庫・帰庫 (`garage_out_at` / `garage_in_at`) は末尾に `Z` が付くが中身は日本時間の壁時計。
+ * - デジタコの日時 (`garage_out_at` 等) は末尾に `Z` が付くが中身は日本時間の壁時計。
  *   時差を足さずに文字列の日付・時刻をそのまま使う (`formatDtakoWallClock`)
- * - 行のキーは `employee_id` (= デジタコの `driver_id`)
+ * - 出庫・帰庫・運行の様子は「運行の確認」画面 (`operations-table.ts`) に出す
  */
-import { formatJstClock } from '@ohishi-exp/dtako-kit'
+
+/** 自己申告 (book.rs `SelfDeclaration`)。記録に無ければ null */
+export interface SelfDeclaration {
+  illness: boolean | null
+  fatigue: boolean | null
+  sleep_deprivation: boolean | null
+}
 
 /** 点呼 1 件 (book.rs `Tenko`) */
 export interface Tenko {
@@ -18,6 +25,16 @@ export interface Tenko {
   alcohol_result: string | null
   alcohol_value: number | null
   manager_name: string | null
+  self_declaration: SelfDeclaration
+  daily_inspection: 'ok' | 'ng' | null
+  instruction: string | null
+  report_vehicle_road_status: string | null
+  report_driver_alternation: string | null
+  report_no_report: boolean | null
+  temperature: number | null
+  systolic: number | null
+  diastolic: number | null
+  location: string | null
 }
 
 /** 一番星の運行 1 件 (book.rs `Trip`) */
@@ -35,11 +52,48 @@ export interface Row {
   pre: Tenko | null
   post: Tenko | null
   normal: Tenko | null
+  /**
+   * 乗務前の 2 件目以降・乗務後の最後以外・区別なしの全部 (時刻順)。
+   * まだ出していない worker の版もあるので optional (無ければ `normal` を使う)
+   */
+  others?: Tenko[]
   /** デジタコの日時。`Z` 付きだが中身は日本時間の壁時計 (UTC ではない) */
   garage_out_at: string | null
   garage_in_at: string | null
   trips: Trip[]
 }
+
+/** デジタコの運行 1 件 (vehicle_book.rs `Operation`)。日時は壁時計 */
+export interface Operation {
+  unko_no: string
+  garage_out_at: string | null
+  garage_in_at: string | null
+  departure_at: string | null
+  return_at: string | null
+}
+
+/** 車両の乗務員 1 人 (vehicle_book.rs `CrewRow`) */
+export interface CrewRow extends Row {
+  operations: Operation[]
+}
+
+/** 車両 1 台 (vehicle_book.rs `VehicleRow`) */
+export interface VehicleRow {
+  vehicle_cd: string
+  vehicle_name: string
+  operated: boolean
+  crews: CrewRow[]
+}
+
+export interface OfficeVehicles {
+  office_id: string
+  office_name: string
+  company_name: string | null
+  vehicles: VehicleRow[]
+}
+
+/** 所属未確定の理由 (vehicle_book.rs `VehicleReason`) */
+export type VehicleReason = 'no_vehicle' | 'vehicle_unmapped'
 
 /** 一番星の部門・デジタコの営業所 (book.rs `Affiliation`) */
 export interface Affiliation {
@@ -47,77 +101,21 @@ export interface Affiliation {
   name: string
 }
 
-/** 所属未確定の理由 (book.rs `Reason`) */
-export type Reason = 'mismatch' | 'ichiban_missing' | 'dtako_missing' | 'unmapped'
-
-export interface OfficeBook {
-  office_id: string
-  office_name: string
-  /** 会社名 (worker が返さない版もある) */
-  company_name?: string | null
-  rows: Row[]
-}
-
 export interface Unassigned {
   row: Row
   ichiban_dept: Affiliation | null
   dtako_office: Affiliation | null
-  reason: Reason
+  reason: VehicleReason
 }
 
-/** `GET /api/tenko-book/book` の応答 */
-export interface Book {
+/** `GET /api/tenko-book/vehicle-book` の応答 */
+export interface VehicleBook {
   date: string
-  offices: OfficeBook[]
+  offices: OfficeVehicles[]
   unassigned: Unassigned[]
+  /** 直近の運行の営業所が対応表に無く、どの営業所にも載らなかった車両の数 */
+  unplaced_vehicle_count: number
   ichiban: { ok: boolean, truncated: boolean }
-}
-
-/** 表の 1 欄 (点呼 1 件) */
-export interface TenkoCell {
-  /** JST HH:MM */
-  time: string
-  method: string
-  alcohol: string
-  manager: string
-}
-
-/** 表の 1 行 */
-export interface BookRow {
-  employee_id: string
-  name: string
-  pre: TenkoCell | null
-  post: TenkoCell | null
-  normal: TenkoCell | null
-  /** 出庫 (デジタコの壁時計そのまま。選んだ日と違えば日付つき) */
-  garageOut: string
-  /** 帰庫 (同上) */
-  garageIn: string
-  /** 運行の様子 (「発地→着地」を 1 行ずつ。無ければ「—」1 行) */
-  trips: string[]
-}
-
-export interface OfficeSection {
-  key: string
-  heading: string
-  rows: BookRow[]
-}
-
-export interface UnassignedRow extends BookRow {
-  ichibanDept: string
-  dtakoOffice: string
-  reason: string
-}
-
-export interface BookView {
-  offices: OfficeSection[]
-  unassigned: UnassignedRow[]
-  /** `normal` (区別なし) の点呼がその日に 1 件でもあるか (無ければ列ごと出さない) */
-  hasNormal: boolean
-  /** 表の上に出す注意 */
-  notices: string[]
-  /** 対応表に未登録の人がいる (登録画面へのリンクを出す) */
-  needsMapping: boolean
 }
 
 /** 無い欄の表示 */
@@ -142,6 +140,13 @@ export function shiftDate(date: string, days: number): string {
   return toDateString(parseDate(date) + days * DAY_MS)
 }
 
+/** 印刷の見出しの日付 (「2026年12月7日」。形が違えばそのまま) */
+export function printDateLabel(date: string): string {
+  const m = DATE_RE.exec(date)
+  if (!m) return date
+  return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`
+}
+
 /** now の JST での前日 (YYYY-MM-DD)。画面の既定 */
 export function yesterdayJst(now: Date): string {
   const today = toDateString(now.getTime() + JST_OFFSET_MS)
@@ -150,49 +155,35 @@ export function yesterdayJst(now: Date): string {
 
 const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/
 
-/**
- * デジタコの出庫・帰庫の時刻 (HH:MM)。
- * 末尾に `Z` が付くが中身は日本時間の壁時計なので、時差を足さず文字列の日付・時刻をそのまま使う
- * (点呼の `recorded_at` は本物の UTC なので `formatJstClock` で JST に直す。取り違えないこと)。
- * 文字列の日付が date (YYYY-MM-DD) と違えば「12/08 03:10」のように日付も。
- * 無ければ「—」、形が読めなければ文字列のまま
- */
-export function formatDtakoWallClock(wallClock: string | null, date: string): string {
-  if (!wallClock) return EMPTY
-  const m = WALL_CLOCK_RE.exec(wallClock)
-  if (!m) return wallClock
+/** 「YYYY-MM-DDTHH:MM…」を、date と同じ日なら「HH:MM」、違えば「MM/DD HH:MM」に (読めなければ null) */
+function clockOn(text: string, date: string): string | null {
+  const m = WALL_CLOCK_RE.exec(text)
+  if (!m) return null
   const [, y, mo, d, clock] = m
   if (`${y}-${mo}-${d}` === date) return clock!
   return `${mo}/${d} ${clock}`
 }
 
-const ALCOHOL_LABELS: Record<string, string> = {
-  pass: '正常',
-  fail: '検出',
-  over: '超過',
-  error: '測定エラー',
+/**
+ * デジタコの出庫・帰庫の時刻 (HH:MM)。
+ * 末尾に `Z` が付くが中身は日本時間の壁時計なので、時差を足さず文字列の日付・時刻をそのまま使う
+ * (点呼の `recorded_at` は本物の UTC なので `formatTenkoTime` で JST に直す。取り違えないこと)。
+ * 文字列の日付が date (YYYY-MM-DD) と違えば「12/08 03:10」のように日付も。
+ * 無ければ「—」、形が読めなければ文字列のまま
+ */
+export function formatDtakoWallClock(wallClock: string | null, date: string): string {
+  if (!wallClock) return EMPTY
+  return clockOn(wallClock, date) ?? wallClock
 }
 
-/** アルコールの結果と値 (例「正常 0.00」)。どちらも無ければ「—」 */
-export function formatAlcohol(result: string | null, value: number | null): string {
-  const parts: string[] = []
-  if (result) {
-    if (result === 'normal') parts.push(value != null && value > 0 ? '検知' : '正常')
-    else parts.push(ALCOHOL_LABELS[result] ?? result)
-  }
-  if (value != null) parts.push(value.toFixed(2))
-  return parts.length ? parts.join(' ') : EMPTY
-}
-
-/** 点呼 1 件 → 表の欄 (無ければ null) */
-export function toCell(t: Tenko | null): TenkoCell | null {
-  if (!t) return null
-  return {
-    time: formatJstClock(t.recorded_at),
-    method: t.tenko_method || EMPTY,
-    alcohol: formatAlcohol(t.alcohol_result, t.alcohol_value),
-    manager: t.manager_name || EMPTY,
-  }
+/**
+ * 点呼日時 (本物の UTC → JST の「HH:MM」)。JST の日付が date と違えば「12/08 03:10」。
+ * 読めなければ文字列のまま
+ */
+export function formatTenkoTime(recordedAt: string, date: string): string {
+  const ms = Date.parse(recordedAt)
+  if (Number.isNaN(ms)) return recordedAt
+  return clockOn(new Date(ms + JST_OFFSET_MS).toISOString(), date)!
 }
 
 /**
@@ -209,90 +200,307 @@ export function formatTrips(trips: Trip[]): string[] {
   return routes.size ? [...routes] : [EMPTY]
 }
 
-/** 応答の 1 行 → 表の 1 行 (date は選んだ日 YYYY-MM-DD) */
-export function toBookRow(row: Row, date: string): BookRow {
-  return {
-    employee_id: row.employee_id,
-    name: row.name,
-    pre: toCell(row.pre),
-    post: toCell(row.post),
-    normal: toCell(row.normal),
-    garageOut: formatDtakoWallClock(row.garage_out_at, date),
-    garageIn: formatDtakoWallClock(row.garage_in_at, date),
-    trips: formatTrips(row.trips),
-  }
-}
-
 /** 営業所の見出し (「会社名 営業所名」。会社名が無ければ営業所名だけ) */
 export function officeHeading(officeName: string, companyName?: string | null): string {
   return companyName ? `${companyName} ${officeName}` : officeName
 }
 
-export const REASON_LABELS: Record<Reason, string> = {
-  mismatch: '所属が食い違い',
-  ichiban_missing: '一番星の所属なし',
-  dtako_missing: 'デジタコの運行なし',
-  unmapped: '対応表に未登録',
+/** 記録簿の点呼 1 件の欄 */
+export type KirokuField =
+  | 'time'
+  | 'method'
+  | 'detector'
+  | 'drunk'
+  | 'health'
+  | 'sleep'
+  | 'inspection'
+  | 'vehicleRoad'
+  | 'alternation'
+  | 'instruction'
+  | 'other'
+  | 'manager'
+
+export const FIELD_LABELS: Record<KirokuField, string> = {
+  time: '点呼日時',
+  method: '点呼方法',
+  detector: 'アルコール検知器の使用の有無',
+  drunk: '酒気帯びの有無',
+  health: '疾病・疲労等の状況',
+  sleep: '睡眠の状況',
+  inspection: '日常点検の状況',
+  vehicleRoad: '自動車・道路及び運行の状況',
+  alternation: '交替運転者に対する通知',
+  instruction: '指示事項',
+  other: 'その他必要な事項',
+  manager: '点呼執行者',
 }
 
-/** 所属未確定の理由の文言 (知らない理由はそのまま) */
-export function reasonLabel(reason: string): string {
-  return REASON_LABELS[reason as Reason] ?? reason
-}
+export type PhaseKey = 'pre' | 'mid' | 'post'
 
-/** 対応表の登録 1 件 (`GET /api/tenko-book/office-sources` の `sources`) */
-export interface OfficeSourceEntry {
-  source: string
-  code: string
-  office_id: string
+export interface Phase {
+  key: PhaseKey
+  label: string
+  fields: KirokuField[]
 }
 
 /**
- * 「対応表に未登録」を、どちら側が未登録かで分けた文言。
- * 突き合わせられない (両方とも登録済み・所属が無い) ときは今の「対応表に未登録」のまま
+ * 記入例の 3 つの点呼と、その欄 (記入例の順)。
+ * 乗務途中点呼 (中間点呼) には乗務前・乗務後に入らなかった点呼 (`otherTenkos`) を全部入れる。
+ * 全部の点呼は別に点呼一覧 (`collectTenkos`) でも見せる
  */
-export function unmappedLabel(u: Unassigned, sources: OfficeSourceEntry[]): string {
-  const registered = new Set(sources.map(s => `${s.source}/${s.code}`))
-  const missing = (source: string, a: Affiliation | null) => a != null && !registered.has(`${source}/${a.code}`)
-  const ichiban = missing('ichiban_dept', u.ichiban_dept)
-  const dtako = missing('dtako_office', u.dtako_office)
-  if (ichiban && dtako) return '一番星の部門とデジタコの営業所が対応表に未登録'
-  if (ichiban) return '一番星の部門が対応表に未登録'
-  if (dtako) return 'デジタコの営業所が対応表に未登録'
-  return REASON_LABELS.unmapped
+export const PHASES: Phase[] = [
+  {
+    key: 'pre',
+    label: '乗務前点呼',
+    fields: ['time', 'method', 'detector', 'drunk', 'health', 'sleep', 'inspection', 'instruction', 'other', 'manager'],
+  },
+  {
+    key: 'mid',
+    label: '乗務途中点呼 (中間点呼)',
+    fields: ['time', 'method', 'detector', 'drunk', 'health', 'sleep', 'instruction', 'other', 'manager'],
+  },
+  {
+    key: 'post',
+    label: '乗務後点呼',
+    fields: ['time', 'method', 'detector', 'drunk', 'vehicleRoad', 'alternation', 'instruction', 'other', 'manager'],
+  },
+]
+
+/** 酒気帯びの有無 (normal で値 0 / pass は「無」、検知・超過は「有 (値)」、測定エラー、無ければ「—」) */
+export function formatDrunk(result: string | null, value: number | null): string {
+  if (!result) return EMPTY
+  const detected = `有${value != null ? ` (${value.toFixed(2)})` : ''}`
+  switch (result) {
+    case 'normal':
+      return value != null && value > 0 ? detected : '無'
+    case 'pass':
+      return '無'
+    case 'fail':
+    case 'over':
+      return detected
+    case 'error':
+      return '測定エラー'
+    default:
+      return result
+  }
 }
 
-/** 所属未確定 1 件の理由の文言 (sources が無ければ未登録の側は分けない) */
-export function unassignedReason(u: Unassigned, sources: OfficeSourceEntry[] | null): string {
-  if (u.reason === 'unmapped' && sources) return unmappedLabel(u, sources)
-  return reasonLabel(u.reason)
+/** 疾病・疲労等 (どちらか true で「有」、両方 false で「無」、分からなければ「—」) */
+export function formatHealth(d: SelfDeclaration): string {
+  if (d.illness || d.fatigue) return '有'
+  if (d.illness === false && d.fatigue === false) return '無'
+  return EMPTY
 }
 
-/**
- * 応答 → 画面 (営業所ごとの表 + 所属未確定の表 + 注意)。
- * sources は対応表の登録 (取れなかったら null。そのときは「対応表に未登録」を分けない)
- */
-export function buildBookView(book: Book, date: string, sources: OfficeSourceEntry[] | null = null): BookView {
-  const offices = book.offices.map(o => ({
-    key: o.office_id,
-    heading: officeHeading(o.office_name, o.company_name),
-    rows: o.rows.map(r => toBookRow(r, date)),
-  }))
-  const unassigned = book.unassigned.map(u => ({
-    ...toBookRow(u.row, date),
-    ichibanDept: u.ichiban_dept?.name || EMPTY,
-    dtakoOffice: u.dtako_office?.name || EMPTY,
-    reason: unassignedReason(u, sources),
-  }))
-  const allRows = [...book.offices.flatMap(o => o.rows), ...book.unassigned.map(u => u.row)]
-  const notices: string[] = []
-  if (!book.ichiban.ok) notices.push('一番星から運行の様子を取れませんでした')
-  else if (book.ichiban.truncated) notices.push('一番星の運行が多すぎて一部しか取れていません')
+/** 睡眠の状況 (不足 / 良 / —) */
+export function formatSleep(d: SelfDeclaration): string {
+  if (d.sleep_deprivation == null) return EMPTY
+  return d.sleep_deprivation ? '不足' : '良'
+}
+
+/** 日常点検の状況 (良 / 否 / —) */
+export function formatInspection(v: Tenko['daily_inspection']): string {
+  if (v === 'ok') return '良'
+  if (v === 'ng') return '否'
+  return EMPTY
+}
+
+/** その他必要な事項 (「体温 36.5 / 血圧 120/80」。無ければ「—」) */
+export function formatOther(t: Pick<Tenko, 'temperature' | 'systolic' | 'diastolic'>): string {
+  const parts: string[] = []
+  if (t.temperature != null) parts.push(`体温 ${t.temperature.toFixed(1)}`)
+  if (t.systolic != null && t.diastolic != null) parts.push(`血圧 ${t.systolic}/${t.diastolic}`)
+  return parts.length ? parts.join(' / ') : EMPTY
+}
+
+/** 乗務後の報告 (報告なしなら「異常なし」、空なら「—」) */
+export function formatReport(text: string | null, noReport: boolean | null): string {
+  if (noReport) return '異常なし'
+  return text || EMPTY
+}
+
+export type KirokuCell = Record<KirokuField, string>
+
+/** 点呼 1 件 → 記録簿の欄 (点呼が無ければ全部「—」)。date は選んだ日 */
+export function toKirokuCell(t: Tenko | null, date: string): KirokuCell {
+  if (!t) {
+    return Object.fromEntries(Object.keys(FIELD_LABELS).map(k => [k, EMPTY])) as KirokuCell
+  }
   return {
-    offices,
-    unassigned,
-    hasNormal: allRows.some(r => r.normal != null),
-    notices,
-    needsMapping: book.unassigned.some(u => u.reason === 'unmapped'),
+    time: formatTenkoTime(t.recorded_at, date),
+    method: t.tenko_method || EMPTY,
+    detector: t.alcohol_result ? '有' : '無',
+    drunk: formatDrunk(t.alcohol_result, t.alcohol_value),
+    health: formatHealth(t.self_declaration),
+    sleep: formatSleep(t.self_declaration),
+    inspection: formatInspection(t.daily_inspection),
+    vehicleRoad: formatReport(t.report_vehicle_road_status, t.report_no_report),
+    alternation: formatReport(t.report_driver_alternation, t.report_no_report),
+    instruction: t.instruction || EMPTY,
+    other: formatOther(t),
+    manager: t.manager_name || EMPTY,
+  }
+}
+
+/**
+ * 乗務前・乗務後に入らなかった点呼 (時刻順)。`others` があればそれを全部、
+ * 無い版の worker なら区別なしの点呼 (`normal`) 1 件
+ */
+export function otherTenkos(row: Row): Tenko[] {
+  if (row.others) return row.others
+  return row.normal ? [row.normal] : []
+}
+
+/** 記録簿の 1 行 */
+export interface KirokuRow {
+  key: string
+  /** 運転者名 (運行の無い車両は空) */
+  driver: string
+  /** 車両番号の段 (車両名。所属未確定は空) */
+  vehicle: string
+  /** 欄ごとに 1 件ずつ縦に並べる (乗務前・乗務後は 1 件、中間点呼は 0 件以上。点呼が無ければ「—」の 1 件) */
+  pre: KirokuCell[]
+  mid: KirokuCell[]
+  post: KirokuCell[]
+  /** その他の点呼の印 (「他 1 件」。無ければ空) */
+  othersLabel: string
+}
+
+export interface KirokuUnassignedRow extends KirokuRow {
+  reason: string
+}
+
+export interface KirokuSection {
+  key: string
+  heading: string
+  rows: KirokuRow[]
+  /** この営業所のその日の点呼の一覧 (モーダル) */
+  tenkos: TenkoListItem[]
+}
+
+export interface KirokuView {
+  offices: KirokuSection[]
+  unassigned: KirokuUnassignedRow[]
+  /** 所属未確定の点呼の一覧 */
+  unassignedTenkos: TenkoListItem[]
+  /** 営業所が決まらない車両の注意 (無ければ null) */
+  unplacedNotice: string | null
+}
+
+export const REASON_LABELS: Record<VehicleReason, string> = {
+  no_vehicle: 'デジタコの運行なし',
+  vehicle_unmapped: '車両の営業所が対応表に未登録',
+}
+
+/** 所属未確定の理由の文言 (知らない理由は「—」) */
+export function reasonLabel(reason: string): string {
+  return REASON_LABELS[reason as VehicleReason] ?? EMPTY
+}
+
+/** 営業所が決まらない車両の注意 (0 台なら null) */
+export function unplacedNotice(count: number): string | null {
+  if (count < 1) return null
+  return `営業所が決まらない車両が ${count} 台あります (営業所の対応表を登録してください)`
+}
+
+/** その他の点呼の印 (0 件なら空) */
+export function othersLabel(count: number): string {
+  return count ? `他 ${count} 件` : ''
+}
+
+/** 点呼一覧の 1 行 */
+export interface TenkoListItem {
+  key: string
+  /** 点呼日時 (JST) */
+  time: string
+  crew: string
+  /** 車両名 (同じ点呼が複数の車両の行に出ていれば「 / 」でつなぐ。無ければ「—」) */
+  vehicle: string
+  /** 点呼簿でどこに入ったか (乗務前 / 乗務後 / その他) */
+  kind: string
+  method: string
+  drunk: string
+  manager: string
+}
+
+/** 点呼一覧の材料 (乗務員の行と、その行の車両名。所属未確定は空) */
+export interface TenkoSource {
+  row: Row
+  vehicle: string
+}
+
+/**
+ * 行の点呼 (乗務前・乗務後・その他) を全部集めて時刻順の一覧に。
+ * 同じ乗務員が複数の車両に乗ると同じ点呼が各行に入るので、乗務員と点呼日時で 1 件にまとめる
+ */
+export function collectTenkos(sources: TenkoSource[], date: string): TenkoListItem[] {
+  const found = new Map<string, { tenko: Tenko, row: Row, kind: string, vehicles: string[] }>()
+  for (const { row, vehicle } of sources) {
+    const entries: [string, Tenko | null][] = [
+      ['乗務前', row.pre],
+      ['乗務後', row.post],
+      ...otherTenkos(row).map((t): [string, Tenko] => ['その他', t]),
+    ]
+    for (const [kind, tenko] of entries) {
+      if (!tenko) continue
+      const key = `${row.employee_id}/${tenko.recorded_at}`
+      const seen = found.get(key)
+      if (!seen) found.set(key, { tenko, row, kind, vehicles: vehicle ? [vehicle] : [] })
+      else if (vehicle && !seen.vehicles.includes(vehicle)) seen.vehicles.push(vehicle)
+    }
+  }
+  return [...found.entries()]
+    .sort(([, a], [, b]) => Date.parse(a.tenko.recorded_at) - Date.parse(b.tenko.recorded_at))
+    .map(([key, { tenko, row, kind, vehicles }]) => ({
+      key,
+      time: formatTenkoTime(tenko.recorded_at, date),
+      crew: row.name,
+      vehicle: vehicles.length ? vehicles.join(' / ') : EMPTY,
+      kind,
+      method: tenko.tenko_method || EMPTY,
+      drunk: formatDrunk(tenko.alcohol_result, tenko.alcohol_value),
+      manager: tenko.manager_name || EMPTY,
+    }))
+}
+
+/** 複数件の点呼 → 欄 (無ければ「—」の 1 件) */
+function kirokuCells(tenkos: Tenko[], date: string): KirokuCell[] {
+  return tenkos.length ? tenkos.map(t => toKirokuCell(t, date)) : [toKirokuCell(null, date)]
+}
+
+function kirokuRow(key: string, driver: string, vehicle: string, row: Row | null, date: string): KirokuRow {
+  const others = row ? otherTenkos(row) : []
+  return {
+    key,
+    driver,
+    vehicle,
+    pre: [toKirokuCell(row?.pre ?? null, date)],
+    mid: kirokuCells(others, date),
+    post: [toKirokuCell(row?.post ?? null, date)],
+    othersLabel: othersLabel(others.length),
+  }
+}
+
+/** 車両 1 台 → 記録簿の行 (乗務員ごとに 1 行。乗務員が居なければ車両だけの 1 行) */
+export function vehicleKirokuRows(v: VehicleRow, date: string): KirokuRow[] {
+  if (!v.crews.length) return [kirokuRow(v.vehicle_cd, '', v.vehicle_name, null, date)]
+  return v.crews.map(c => kirokuRow(`${v.vehicle_cd}/${c.employee_id}`, c.name, v.vehicle_name, c, date))
+}
+
+/** 応答 → 記録簿の画面 (営業所ごとの表 + 所属未確定 + 注意)。date は選んだ日 */
+export function buildKirokuView(book: VehicleBook, date: string): KirokuView {
+  return {
+    offices: book.offices.map(o => ({
+      key: o.office_id,
+      heading: officeHeading(o.office_name, o.company_name),
+      rows: o.vehicles.flatMap(v => vehicleKirokuRows(v, date)),
+      tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),
+    })),
+    unassigned: book.unassigned.map(u => ({
+      ...kirokuRow(u.row.employee_id, u.row.name, '', u.row, date),
+      reason: reasonLabel(u.reason),
+    })),
+    unassignedTenkos: collectTenkos(book.unassigned.map(u => ({ row: u.row, vehicle: '' })), date),
+    unplacedNotice: unplacedNotice(book.unplaced_vehicle_count),
   }
 }

@@ -1,107 +1,75 @@
 <script setup lang="ts">
-import { describeListFailure } from '@ohishi-exp/dtako-kit'
-import { buildBookView, shiftDate, yesterdayJst, type BookView } from '~/utils/tenko-book-table'
+import { buildKirokuView, printDateLabel, type TenkoListItem } from '~/utils/tenko-book-table'
 
-// 1 日分の点呼簿 (営業所ごとの表 + 所属未確定)
-const api = useTenkoBookApi()
+// 1 日分の点呼簿 (全ト協の「点呼記録簿」記入例の列。営業所ごとの車両 + 所属未確定)
+const { date, book, loading, error, load, move } = useVehicleBook()
+const view = computed(() => (book.value ? buildKirokuView(book.value, date.value) : null))
+const printDate = computed(() => printDateLabel(date.value))
 
-const date = ref(yesterdayJst(new Date()))
-const view = ref<BookView | null>(null)
-const loading = ref(false)
-const error = ref('')
-
-let seq = 0
-async function load() {
-  const mySeq = ++seq
-  const day = date.value
-  loading.value = true
-  error.value = ''
-  try {
-    // 対応表は「対応表に未登録」をどちら側かで分けるためだけに取る (失敗しても点呼簿は出す)
-    const [book, sources] = await Promise.all([
-      api.book(day),
-      api.officeSources().then(r => r.sources, () => null),
-    ])
-    if (mySeq !== seq) return
-    view.value = buildBookView(book, day, sources)
-  }
-  catch (e) {
-    if (mySeq !== seq) return
-    view.value = null
-    error.value = describeListFailure(e, '「再読み込み」を押してください')
-  }
-  finally {
-    if (mySeq === seq) loading.value = false
-  }
+// 点呼一覧のモーダル
+const listOpen = ref(false)
+const listTitle = ref('')
+const listItems = ref<TenkoListItem[]>([])
+function openList(heading: string, items: TenkoListItem[]) {
+  listTitle.value = `点呼一覧 ${heading}`
+  listItems.value = items
+  listOpen.value = true
 }
 
-function move(days: number) {
-  date.value = shiftDate(date.value, days)
+function print() {
+  window.print()
 }
-
-watch(date, (v) => {
-  if (v) load()
-})
-onMounted(load)
 </script>
 
 <template>
   <div class="space-y-4">
-    <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-2 print:hidden">
       <div class="flex flex-wrap items-baseline gap-x-4">
         <h1 class="text-xl font-bold">点呼簿</h1>
+        <ULink to="/operations" class="text-sm text-(--ui-text-muted) underline">運行の確認</ULink>
         <ULink to="/office-sources" class="text-sm text-(--ui-text-muted) underline">営業所の対応表</ULink>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <UButton label="前日" icon="i-lucide-chevron-left" color="neutral" variant="outline" :disabled="loading || !date" @click="move(-1)" />
-        <UInput v-model="date" type="date" aria-label="日付" />
-        <UButton label="翌日" trailing-icon="i-lucide-chevron-right" color="neutral" variant="outline" :disabled="loading || !date" @click="move(1)" />
-        <UButton
-          label="再読み込み"
-          icon="i-lucide-refresh-cw"
-          color="neutral"
-          variant="outline"
-          :loading="loading"
-          :disabled="loading"
-          @click="load"
-        />
+        <DayPicker v-model="date" :loading="loading" @move="move" @reload="load" />
+        <UButton label="印刷" icon="i-lucide-printer" color="neutral" variant="outline" :disabled="!view" @click="print" />
       </div>
     </div>
 
-    <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" />
+    <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" class="print:hidden" />
 
-    <p v-else-if="loading && !view" class="text-(--ui-text-muted)">読み込み中…</p>
+    <p v-else-if="loading && !view" class="text-(--ui-text-muted) print:hidden">読み込み中…</p>
 
     <template v-else-if="view">
-      <UAlert
-        v-for="n in view.notices"
-        :key="n"
-        color="warning"
-        variant="subtle"
-        icon="i-lucide-triangle-alert"
-        :title="n"
-      />
+      <UAlert v-if="view.unplacedNotice" color="warning" variant="subtle" icon="i-lucide-triangle-alert" class="print:hidden">
+        <template #title>
+          <ULink to="/office-sources" class="underline">{{ view.unplacedNotice }}</ULink>
+        </template>
+      </UAlert>
 
       <p v-if="view.offices.length === 0 && view.unassigned.length === 0" class="text-(--ui-text-muted)">
         この日の記録はありません
       </p>
 
-      <section v-for="o in view.offices" :key="o.key" class="space-y-2">
-        <h2 class="text-lg font-bold">{{ o.heading }}</h2>
-        <BookTable v-if="o.rows.length" :rows="o.rows" :has-normal="view.hasNormal" />
-        <p v-else class="text-(--ui-text-muted)">この日の記録はありません</p>
+      <section v-for="o in view.offices" :key="o.key" class="print-section space-y-2">
+        <p class="hidden text-sm print:block">点呼記録簿　{{ printDate }}</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-lg font-bold">{{ o.heading }}</h2>
+          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(o.heading, o.tenkos)" />
+        </div>
+        <BookTable v-if="o.rows.length" :rows="o.rows" @others="openList(o.heading, o.tenkos)" />
+        <p v-else class="text-(--ui-text-muted)">この営業所の車両はありません</p>
       </section>
 
-      <section v-if="view.unassigned.length" class="space-y-2">
-        <h2 class="text-lg font-bold">所属未確定</h2>
-        <div v-if="view.needsMapping" class="space-y-1">
-          <p>
-            <ULink to="/office-sources" class="text-(--ui-primary) underline">営業所の対応表を登録する</ULink>
-          </p>
-          <p class="text-sm text-(--ui-text-muted)">一番星の部門とデジタコの営業所の両方を登録すると、営業所の表に入ります。</p>
+      <section v-if="view.unassigned.length" class="print-section space-y-2">
+        <p class="hidden text-sm print:block">点呼記録簿　{{ printDate }}</p>
+        <div class="flex flex-wrap items-center gap-2">
+          <h2 class="text-lg font-bold">所属未確定</h2>
+          <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList('所属未確定', view.unassignedTenkos)" />
         </div>
-        <BookTable :rows="view.unassigned" :has-normal="view.hasNormal" unassigned />
+        <BookTable :rows="view.unassigned" unassigned @others="openList('所属未確定', view.unassignedTenkos)" />
       </section>
     </template>
+
+    <TenkoListModal v-model:open="listOpen" :title="listTitle" :items="listItems" />
   </div>
 </template>
