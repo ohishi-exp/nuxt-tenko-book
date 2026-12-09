@@ -17,6 +17,7 @@
 - IT 点呼は点呼簿では対面と同じ (①に丸・点呼者は空欄・「IT」の文字を出さない。点呼一覧の方法も「対面」)
 - 点呼簿・運行の確認は営業所で絞れる (`?office=<office_id>` / `unassigned`、最後の選択は localStorage。`app/utils/office-filter.ts` + `useOfficeFilter`)。営業所が決まらない車両の注意は「すべて」のときだけ
 - `/operations` は運行の確認 (同じ `/vehicle-book` を `app/utils/operations-table.ts` で車両ごとの出庫・帰庫 (デジタコの壁時計)・運行の様子 (一番星) に組む)。日付の操作と取得は `useVehicleBook` + `DayPicker.vue` で 2 画面共通
+- `/mail-recipients` は毎朝 7 時の点呼簿のメールの宛先 (notify のグループ「点呼簿」。口は notify-worker の `/api/notify/alert-mail?group=tenko-book` で nuxt-notify の宛先画面と同じ: 一覧・追加 (POST)・宛先にする / 外す (PUT `member`))。点呼簿の上の「メールの見本」は `GET /api/tenko-book/mail-preview?date=` の件名と HTML を `MailPreviewModal.vue` の sandbox の iframe (`srcdoc`) に出す。検査と失敗の文言は `app/utils/mail-recipients.ts`
 - `/office-sources` は営業所の対応表 (一番星の部門・デジタコの営業所 → 点呼の営業所)。組み立ては `app/utils/office-sources.ts`、選び直した行だけ PUT / DELETE
 
 ## テスト

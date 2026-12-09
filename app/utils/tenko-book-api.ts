@@ -12,9 +12,14 @@ import type { OfficeSources, SourceKind } from './office-sources'
 import type { TenkoLinkBody, TenkoLinkHistory, TenkoLinksResponse } from './tenko-links'
 import type { BulkLocationBody, BulkLocationResult, LocationBody, LocationHistory, LocationsResponse } from './tenko-locations'
 import type { EntriesResponse, EntryBody, EntryHistory, EntrySlot } from './tenko-book-entries'
+import type { MailPreview, MailRecipient, MailRecipientBody, MailRecipientsResponse } from './mail-recipients'
 
 export const API_BASE = '/api/proxy/api'
 export const TENKO_BOOK_BASE = `${API_BASE}/tenko-book`
+/** 毎朝 7 時のメールの宛先 (notify-worker。`?group=tenko-book` でグループ「点呼簿」) */
+export const MAIL_RECIPIENTS_BASE = `${API_BASE}/notify/alert-mail`
+/** notify-worker の口で読み書きするグループ (worker 側でグループ「点呼簿」に対応する) */
+export const MAIL_GROUP = 'tenko-book'
 /** `GET /api/tenko-book/health` */
 export interface Health {
   ok: boolean
@@ -139,6 +144,26 @@ export function createTenkoBookApi(fetcher: Fetcher) {
       if (entryKey) query.entry_key = entryKey
       const res = await fetcher<EntriesResponse>(`${TENKO_BOOK_BASE}/entries`, { query })
       return res.entries
+    },
+    /** その日の点呼簿のメールの見本 (件名と HTML)。date は JST の YYYY-MM-DD */
+    mailPreview(date: string): Promise<MailPreview> {
+      return fetcher<MailPreview>(`${TENKO_BOOK_BASE}/mail-preview`, { query: { date } })
+    },
+    /** 毎朝 7 時のメールの宛先 (メールのある宛先と、グループ「点呼簿」に入っているか) */
+    mailRecipients(): Promise<MailRecipientsResponse> {
+      return fetcher<MailRecipientsResponse>(MAIL_RECIPIENTS_BASE, { query: { group: MAIL_GROUP } })
+    },
+    /** 宛先を作ってグループに入れる (同じメールが在れば入れるだけ) */
+    postMailRecipient(body: MailRecipientBody): Promise<MailRecipient> {
+      return fetcher<MailRecipient>(MAIL_RECIPIENTS_BASE, { method: 'POST', body, query: { group: MAIL_GROUP } })
+    },
+    /** 宛先をグループに入れる / 外す */
+    async putMailRecipientMember(recipientId: string, member: boolean): Promise<void> {
+      await fetcher(`${MAIL_RECIPIENTS_BASE}/${encodeURIComponent(recipientId)}`, {
+        method: 'PUT',
+        body: { member },
+        query: { group: MAIL_GROUP },
+      })
     },
   }
 }

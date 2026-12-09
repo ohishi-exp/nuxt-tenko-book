@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import {
   API_BASE,
+  MAIL_GROUP,
+  MAIL_RECIPIENTS_BASE,
   TENKO_BOOK_BASE,
   createAuthedFetcher,
   createTenkoBookApi,
@@ -216,5 +218,42 @@ describe('vehicle-book / office-sources', () => {
 
   it('officeSourceUrl はコードを path 用に encode する', () => {
     expect(officeSourceUrl('dtako_office', 'a/b c')).toBe('/api/proxy/api/tenko-book/office-sources/dtako_office/a%2Fb%20c')
+  })
+})
+
+describe('メールの見本と宛先', () => {
+  it('mailPreview は日付で /mail-preview を叩いて件名と HTML を返す', async () => {
+    const preview = { subject: '件名', html: '<p>x</p>' }
+    const { fetcher, calls } = fakeFetcher(preview)
+    await expect(createTenkoBookApi(fetcher).mailPreview('2026-12-08')).resolves.toEqual(preview)
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/mail-preview', options: { query: { date: '2026-12-08' } } }])
+  })
+
+  it('mailRecipients は notify の alert-mail を group=tenko-book で叩く', async () => {
+    const res = { group_exists: true, recipients: [] }
+    const { fetcher, calls } = fakeFetcher(res)
+    expect(MAIL_RECIPIENTS_BASE).toBe('/api/proxy/api/notify/alert-mail')
+    expect(MAIL_GROUP).toBe('tenko-book')
+    await expect(createTenkoBookApi(fetcher).mailRecipients()).resolves.toEqual(res)
+    expect(calls).toEqual([{ url: '/api/proxy/api/notify/alert-mail', options: { query: { group: 'tenko-book' } } }])
+  })
+
+  it('postMailRecipient は名前とメールを POST して 1 件を返す', async () => {
+    const one = { id: 'r1', name: '本多', email: 'a@b.jp', member: true, enabled: true }
+    const { fetcher, calls } = fakeFetcher(one)
+    await expect(createTenkoBookApi(fetcher).postMailRecipient({ name: '本多', email: 'a@b.jp' })).resolves.toEqual(one)
+    expect(calls).toEqual([{
+      url: '/api/proxy/api/notify/alert-mail',
+      options: { method: 'POST', body: { name: '本多', email: 'a@b.jp' }, query: { group: 'tenko-book' } },
+    }])
+  })
+
+  it('putMailRecipientMember は宛先の id を encode して member を PUT する', async () => {
+    const { fetcher, calls } = fakeFetcher(undefined)
+    await expect(createTenkoBookApi(fetcher).putMailRecipientMember('a/b', false)).resolves.toBeUndefined()
+    expect(calls).toEqual([{
+      url: '/api/proxy/api/notify/alert-mail/a%2Fb',
+      options: { method: 'PUT', body: { member: false }, query: { group: 'tenko-book' } },
+    }])
   })
 })
