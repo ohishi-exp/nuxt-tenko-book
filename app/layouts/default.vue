@@ -5,12 +5,13 @@ import { AuthToolbar } from '@ippoan/auth-client'
 <template>
   <div class="min-h-screen bg-(--ui-bg-muted) print:bg-white">
     <header class="border-b border-(--ui-border) bg-(--ui-bg) print:hidden">
-      <div class="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2 px-2 py-3 sm:px-4">
         <NuxtLink to="/" class="font-bold">点呼簿</NuxtLink>
         <AuthToolbar :show-copy-url="false" :show-qr="false" class="ml-auto" />
       </div>
     </header>
-    <main class="mx-auto max-w-7xl px-4 py-6 print:max-w-none print:p-0">
+    <!-- 点呼簿・運行の確認は表が広いので画面の幅いっぱいに使う (幅の上限は各ページで) -->
+    <main class="px-2 py-6 sm:px-4 print:p-0">
       <slot />
     </main>
   </div>
