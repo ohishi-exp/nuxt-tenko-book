@@ -18,6 +18,12 @@ const error = ref('')
 type RowStatus = { state: 'saving' } | { state: 'saved' } | { state: 'error', message: string }
 const status = reactive<Record<string, RowStatus>>({})
 
+/** 行の失敗の文言 (失敗していなければ空) */
+function statusMessage(key: string): string {
+  const s = status[key]
+  return s?.state === 'error' ? s.message : ''
+}
+
 async function load() {
   loading.value = true
   error.value = ''
@@ -126,7 +132,7 @@ const td = 'border border-(--ui-border) px-2 py-1 whitespace-nowrap'
                   <span v-if="status[row.key]?.state === 'saving'" class="text-(--ui-text-muted)">保存中…</span>
                   <span v-else-if="status[row.key]?.state === 'saved'" class="text-(--ui-success)">保存しました</span>
                   <span v-else-if="status[row.key]?.state === 'error'" class="text-(--ui-error)">
-                    {{ (status[row.key] as { message: string }).message }}
+                    {{ statusMessage(row.key) }}
                   </span>
                 </td>
               </tr>
