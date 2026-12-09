@@ -5,13 +5,20 @@ import {
   PRESENCE_ITEMS,
   PRINT_MANUAL_COLOR_KEY,
   UNSET,
+  addedDefinitionKey,
+  addedRowDefinitionKey,
   cellClick,
   cellLabel,
   contentLabel,
   crewTarget,
   entryBody,
+  entryCellName,
+  entryField,
   entryHistoryItems,
+  newAddedRowTarget,
   newMidTarget,
+  noticeRowKey,
+  noticeTarget,
   normalizeTime,
   parsePrintManualColor,
   statusTarget,
@@ -20,6 +27,8 @@ import {
   tenkoTarget,
   textContent,
   textOf,
+  vehicleTarget,
+  writeTitle,
   type EntryHistory,
   type EntryValue,
   type TenkoContent,
@@ -48,6 +57,7 @@ function bookRow(over: Partial<BookRow> = {}): BookRow {
     rowKey: 'U1',
     crewEntry: null,
     statusEntry: null,
+    addedEntry: null,
     ...over,
   }
 }
@@ -111,6 +121,55 @@ describe('書く欄 (target)', () => {
     const r = bookRow({ rowKey: null })
     const blank = toBookCell(null, DATE)
     expect([crewTarget(r), statusTarget(r), tenkoTarget(r, 'post', blank), newMidTarget(r, 'x')]).toEqual([null, null, null, null])
+  })
+})
+
+describe('本日の伝達事項と手で足す行', () => {
+  it('鍵: 伝達事項 / 定義 / 欄 → 定義', () => {
+    expect(noticeRowKey('o1')).toBe('notice:o1')
+    expect(addedRowDefinitionKey('o1', 'u1')).toBe('added-row:o1:u1')
+    expect(addedDefinitionKey('added:o1:u1')).toBe('added-row:o1:u1')
+    expect(addedDefinitionKey('vehicle:0101')).toBeNull()
+  })
+
+  it('伝達事項の欄: 書いていなければ空欄、書いてあれば中身', () => {
+    expect(noticeTarget('o1', null)).toEqual({ rowKey: 'notice:o1', slot: 'status', entryKey: '', previousLabel: '空欄', content: null })
+    expect(noticeTarget('o1', entry({ text: '雪' }))).toEqual({ rowKey: 'notice:o1', slot: 'status', entryKey: '', previousLabel: '雪', content: { text: '雪' } })
+  })
+
+  it('行を追加: 定義の鍵に uuid、前の値は空欄', () => {
+    expect(newAddedRowTarget('o1', 'u1')).toEqual({ rowKey: 'added-row:o1:u1', slot: 'status', entryKey: '', previousLabel: '空欄', content: null })
+  })
+
+  it('足した行の車番の欄: 定義の鍵と今の車番。足した行でなければ null', () => {
+    const def = entry({ text: '3900' })
+    expect(vehicleTarget(bookRow({ rowKey: 'added:o1:u1', vehicle: '3900', addedEntry: def }))).toEqual({
+      rowKey: 'added-row:o1:u1', slot: 'status', entryKey: '', previousLabel: '3900', content: { text: '3900' },
+    })
+    expect(vehicleTarget(bookRow())).toBeNull()
+    expect(vehicleTarget(bookRow({ rowKey: null, addedEntry: def }))).toBeNull()
+    expect(vehicleTarget(bookRow({ rowKey: 'U1', addedEntry: def }))).toBeNull()
+  })
+
+  it('欄の名前と入力の形: 伝達事項・車番・運行状況・乗務員・点呼の欄', () => {
+    expect(entryField(noticeTarget('o1', null))).toEqual({ label: '本日の伝達事項', rows: 4 })
+    expect(entryField(newAddedRowTarget('o1', 'u1'))).toEqual({ label: '車番', rows: 0 })
+    expect(entryField(statusTarget(bookRow())!)).toEqual({ label: '運行状況', rows: 2 })
+    expect(entryField(crewTarget(bookRow())!)).toEqual({ label: '乗務員', rows: 0 })
+    expect(entryField(newMidTarget(bookRow(), 'u')!)).toEqual({ label: '中間', rows: 0 })
+    expect(cellClick(noticeTarget('o1', null), false)!.label).toBe('本日の伝達事項を書く')
+  })
+
+  it('見出し: 行の欄は車番・乗務員、行の無いものは営業所。行の追加は「行を追加」', () => {
+    expect(entryCellName(bookRow(), crewTarget(bookRow())!, '本社')).toBe('3834 山田 の乗務員')
+    expect(entryCellName(bookRow({ crew: '' }), statusTarget(bookRow())!, '本社')).toBe('3834 の運行状況')
+    const notice = noticeTarget('o1', null)
+    expect(entryCellName(null, notice, '本社')).toBe('本社 の本日の伝達事項')
+    expect(writeTitle('本社 の本日の伝達事項', notice)).toBe('本社 の本日の伝達事項を手で書く')
+    expect(writeTitle('本社 の本日の伝達事項', noticeTarget('o1', entry({ text: '雪' })))).toBe('本社 の本日の伝達事項を直す')
+    expect(writeTitle('本社 の車番', newAddedRowTarget('o1', 'u1'))).toBe('行を追加 (本社 の車番)')
+    const def = vehicleTarget(bookRow({ rowKey: 'added:o1:u1', addedEntry: entry({ text: '3834' }) }))!
+    expect(writeTitle('3834 山田 の車番', def)).toBe('3834 山田 の車番を直す')
   })
 })
 

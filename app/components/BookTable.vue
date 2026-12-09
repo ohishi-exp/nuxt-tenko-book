@@ -12,7 +12,21 @@ import {
   type LinkKind,
   type PhaseKey,
 } from '~/utils/tenko-book-table'
-import { ENTRY_SLOT_LABELS, cellClick, crewTarget, newMidTarget, statusTarget, tenkoTarget, type CellClick, type EntryTarget } from '~/utils/tenko-book-entries'
+import {
+  ENTRY_SLOT_LABELS,
+  cellClick,
+  crewTarget,
+  newAddedRowTarget,
+  newMidTarget,
+  noticeTarget,
+  statusTarget,
+  tenkoTarget,
+  vehicleTarget,
+  type CellClick,
+  type EntryTarget,
+  type EntryValue,
+  type StatusContent,
+} from '~/utils/tenko-book-entries'
 
 // 大石運輸倉庫の「点呼記録簿」1 枚 (営業所 1 つ分、または所属未確定)。
 // 上部 (会社名・タイトル・押印欄・日付・伝達事項) と表。印刷でも営業所ごとにこの形で出す
@@ -26,17 +40,41 @@ const props = defineProps<{
   unassigned?: boolean
   /** 表の下の備考 (1 要素 = 1 行。無ければ出さない) */
   notes?: string[]
+  /** 営業所の id (伝達事項と行の追加に使う。所属未確定の表は無い = 伝達事項の枠も行の追加も出さない) */
+  officeId?: string
+  /** 本日の伝達事項 (書いていなければ null) */
+  notice?: EntryValue<StatusContent> | null
 }>()
 const emit = defineEmits<{
   /** 「他 N 件」が押された (点呼一覧を開く) */
   others: []
   /** 借りた欄の印 (※1) が押された (履歴とやめる) */
   history: [row: BookRow, kind: LinkKind]
-  /** 手書きの無い欄が押された (書く。中間は新しく 1 件足す) */
-  write: [row: BookRow, target: EntryTarget]
-  /** 手書きの欄が押された (手書きの履歴と直す・消す) */
-  entryHistory: [row: BookRow, target: EntryTarget]
+  /** 手書きの無い欄が押された (書く。中間は新しく 1 件足す)。伝達事項・行の追加は row が null */
+  write: [row: BookRow | null, target: EntryTarget]
+  /** 手書きの欄が押された (手書きの履歴と直す・消す)。伝達事項は row が null */
+  entryHistory: [row: BookRow | null, target: EntryTarget]
 }>()
+
+/** 本日の伝達事項の枠を押したら (書いていなければ書く、書いてあれば履歴) */
+const noticeClick = computed(() => props.officeId ? cellClick(noticeTarget(props.officeId, props.notice ?? null), !!props.notice) : null)
+
+function onNotice() {
+  const click = noticeClick.value
+  if (!click) return
+  if (click.open === 'history') emit('entryHistory', null, click.target)
+  else emit('write', null, click.target)
+}
+
+/** 「行を追加」(車番を書く。押すたびに新しい鍵) */
+function addRow() {
+  if (props.officeId) emit('write', null, newAddedRowTarget(props.officeId, crypto.randomUUID()))
+}
+
+/** 足した行の車番の欄を押したら (定義の履歴: 直す = 車番を直す、消す = 行を消す) */
+function vehicleClick(row: BookRow): CellClick | null {
+  return cellClick(vehicleTarget(row), true)
+}
 
 /** 乗務員の欄を押したら */
 function crewClick(row: BookRow): CellClick | null {
@@ -130,9 +168,15 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
       <slot />
     </div>
 
-    <div class="book-box flex text-sm">
+    <div v-if="props.officeId" class="book-box flex text-sm">
       <div class="book-box-label px-2 py-1 whitespace-nowrap">本日の伝達事項</div>
-      <div class="h-10 flex-1" />
+      <div
+        class="min-h-10 flex-1 px-2 py-1 whitespace-pre-wrap"
+        :class="[clickClass(noticeClick), { 'book-manual': !!props.notice }]"
+        v-bind="clickAttrs(noticeClick)"
+        @click="onNotice"
+        @keydown.enter.space.self.prevent="onNotice"
+      >{{ props.notice?.content.text }}</div>
     </div>
 
     <div class="print-table-wrap overflow-x-auto">
@@ -180,7 +224,14 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
         </thead>
         <tbody>
           <tr v-for="row in rows" :key="row.key">
-            <td :class="[td, 'print-nowrap']">{{ row.vehicle }}</td>
+            <td
+              :class="[td, 'print-nowrap', clickClass(vehicleClick(row)), { 'book-manual': !!row.addedEntry }]"
+              v-bind="clickAttrs(vehicleClick(row))"
+              @click="onClick(row, vehicleClick(row))"
+              @keydown.enter.space.self.prevent="onClick(row, vehicleClick(row))"
+            >
+              {{ row.vehicle }}
+            </td>
             <td
               :class="[td, 'print-nowrap', clickClass(crewClick(row)), { 'book-manual': !!row.crewEntry }]"
               v-bind="clickAttrs(crewClick(row))"
@@ -275,6 +326,10 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div v-if="props.officeId" class="print:hidden">
+      <UButton label="行を追加" icon="i-lucide-plus" size="xs" color="neutral" variant="outline" @click="addRow" />
     </div>
 
     <div v-if="props.notes && props.notes.length" class="book-notes text-xs">

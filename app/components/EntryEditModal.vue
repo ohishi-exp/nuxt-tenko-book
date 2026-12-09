@@ -3,6 +3,7 @@ import {
   METHOD_ITEMS,
   PRESENCE_ITEMS,
   entryBody,
+  entryField,
   tenkoContent,
   tenkoForm,
   textContent,
@@ -34,6 +35,8 @@ const form = ref(tenkoForm(null))
 const reason = ref('')
 
 const isText = computed(() => props.target?.slot === 'crew' || props.target?.slot === 'status')
+/** 文字の欄の名前と形 (運行状況・本日の伝達事項・車番) */
+const field = computed(() => props.target ? entryField(props.target) : null)
 
 watch(open, (v) => {
   if (!v) return
@@ -87,11 +90,9 @@ const textFields: { key: 'location' | 'checks' | 'manager' | 'note', label: stri
   >
     <template #body>
       <div class="space-y-3">
-        <UFormField v-if="target?.slot === 'crew'" label="乗務員" required>
-          <UInput v-model="text" class="w-full" />
-        </UFormField>
-        <UFormField v-else-if="target?.slot === 'status'" label="運行状況" required>
-          <UTextarea v-model="text" :rows="2" class="w-full" />
+        <UFormField v-if="isText && field" :label="field.label" required>
+          <UTextarea v-if="field.rows" v-model="text" :rows="field.rows" class="w-full" />
+          <UInput v-else v-model="text" class="w-full" />
         </UFormField>
         <template v-else>
           <UFormField label="点呼時刻 (HH:MM)" required :error="timeInvalid ? '時刻は 7:05 や 07:05 の形で入れてください' : undefined">
