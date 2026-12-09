@@ -256,9 +256,12 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
               @click="onClick(row, statusClick(row))"
               @keydown.enter.space.self.prevent="onClick(row, statusClick(row))"
             >
-              <div v-if="row.statusEntry" class="whitespace-pre-line">{{ row.trips[0] }}</div>
+              <div v-if="row.statusEntry" class="whitespace-pre-line">{{ row.trips[0] }}<span v-if="row.tripsMark" class="book-mark ml-0.5 text-(--ui-primary) print:text-inherit" @click.stop>{{ row.tripsMark }}</span></div>
               <template v-else>
-                <div v-for="t in row.trips" :key="t">{{ t }}</div>
+                <div v-for="(t, i) in row.trips" :key="t">
+                  {{ t }}<span v-if="row.tripsMark && i === row.trips.length - 1" class="book-mark ml-0.5 text-(--ui-primary) print:text-inherit" @click.stop>{{ row.tripsMark }}</span>
+                </div>
+                <span v-if="row.tripsMark && !row.trips.length" class="book-mark text-(--ui-primary) print:text-inherit" @click.stop>{{ row.tripsMark }}</span>
               </template>
             </td>
             <template v-for="p in BOOK_PHASES" :key="p.key">

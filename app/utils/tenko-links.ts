@@ -3,7 +3,7 @@
  *
  * - 口は rust-tenko-book-worker の `POST /api/tenko-book/tenko-links` (保存。`tenko_record_id: null` で借りるのをやめる) と
  *   `GET /api/tenko-book/tenko-links?date&unko_no&employee_id` (その行の履歴。crates/tenko-book/src/pg.rs `TenkoLinkHistory`)
- * - 欄の印 (※1) と備考は `tenko-book-table.ts` の `markLinks`
+ * - 欄の印 (※1) と備考は `tenko-book-table.ts` の `markRows`
  */
 
 import { errorStatus } from './tenko-book-api'

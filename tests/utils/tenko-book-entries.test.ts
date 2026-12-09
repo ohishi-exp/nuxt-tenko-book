@@ -58,6 +58,8 @@ function bookRow(over: Partial<BookRow> = {}): BookRow {
     crewEntry: null,
     statusEntry: null,
     addedEntry: null,
+    shift: null,
+    tripsMark: '',
     ...over,
   }
 }
