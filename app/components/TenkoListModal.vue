@@ -73,18 +73,24 @@ const cell = 'border border-(--ui-border) px-2 py-1 text-left whitespace-nowrap'
               <td :class="cell">
                 <UButton
                   v-if="item.locationRegistered"
-                  label="場所を変更"
+                  icon="i-lucide-map-pin"
+                  aria-label="場所を変更"
+                  title="場所を変更"
                   size="xs"
                   color="neutral"
-                  variant="outline"
+                  variant="ghost"
+                  square
                   @click="emit('location', item)"
                 />
                 <UButton
                   v-else-if="item.locationBlank"
-                  label="場所を登録"
+                  icon="i-lucide-map-pin"
+                  aria-label="場所を登録"
+                  title="場所を登録"
                   size="xs"
                   color="neutral"
-                  variant="outline"
+                  variant="ghost"
+                  square
                   @click="emit('location', item)"
                 />
               </td>

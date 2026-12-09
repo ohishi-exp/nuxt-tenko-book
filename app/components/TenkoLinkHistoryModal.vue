@@ -2,7 +2,7 @@
 import { HISTORY_FAILED, linkBody, linkErrorMessage, linkHistoryItems, type LinkHistoryItem } from '~/utils/tenko-links'
 import type { BookSlot } from '~/utils/tenko-book-table'
 
-// 手で借りた欄 (※ の印) の履歴と「借りるのをやめる」(理由は必須)
+// 手で借りた欄 (※ の印) の履歴と「借りるのをやめる」(理由は任意)
 const props = defineProps<{
   title: string
   /** 履歴を見る欄 (無ければ閉じている) */
@@ -49,7 +49,7 @@ watch(open, (v) => {
   load()
 })
 
-const canCancel = computed(() => !!props.target && !!reason.value.trim() && !saving.value)
+const canCancel = computed(() => !!props.target && !saving.value)
 
 async function cancelLink() {
   if (!props.target || !canCancel.value) return
@@ -97,7 +97,7 @@ const cell = 'border border-(--ui-border) px-2 py-1 text-left'
           </table>
         </div>
         <div class="space-y-2 border-t border-(--ui-border) pt-3">
-          <UFormField label="借りるのをやめる理由" required>
+          <UFormField label="借りるのをやめる理由">
             <UTextarea v-model="reason" :rows="2" class="w-full" />
           </UFormField>
           <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" />

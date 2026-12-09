@@ -15,6 +15,7 @@ import {
   isItTenko,
   isLocationBlank,
   linkNote,
+  shownReason,
   manualBookCell,
   midCells,
   markLinks,
@@ -739,6 +740,19 @@ describe('linkNote', () => {
 
   it('元の車両が分からなければ「—」', () => {
     expect(linkNote('※2', '3834', 'post', null, '19:00', 'x')).toBe('※2 3834 乗務後: — の 19:00 の点呼を参照 (理由: x)')
+  })
+
+  it('理由が空か「（未記入）」なら「(理由: …)」を付けない', () => {
+    expect(linkNote('※1', '3834', 'pre', null, '7:05', '')).toBe('※1 3834 乗務前: — の 7:05 の点呼を参照')
+    expect(linkNote('※1', '3834', 'pre', null, '7:05', '（未記入）')).toBe('※1 3834 乗務前: — の 7:05 の点呼を参照')
+  })
+})
+
+describe('shownReason', () => {
+  it('空で保存した「（未記入）」は空、それ以外はそのまま', () => {
+    expect(shownReason('（未記入）')).toBe('')
+    expect(shownReason('乗り換え')).toBe('乗り換え')
+    expect(shownReason('')).toBe('')
   })
 })
 

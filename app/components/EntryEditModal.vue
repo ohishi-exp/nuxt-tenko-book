@@ -10,7 +10,7 @@ import {
   type EntryTarget,
 } from '~/utils/tenko-book-entries'
 
-// 点呼簿の欄に手で書く / 直す (理由は必須)。乗務員・運行状況は文字、点呼の欄は様式どおりの項目
+// 点呼簿の欄に手で書く / 直す (理由は任意)。乗務員・運行状況は文字、点呼の欄は様式どおりの項目
 const props = defineProps<{
   title: string
   /** 書く欄 (無ければ閉じている) */
@@ -48,7 +48,7 @@ const content = computed(() => {
 })
 const timeInvalid = computed(() => !isText.value && !!form.value.time.trim() && !tenkoContent(form.value))
 
-const canSave = computed(() => !!props.target && !!content.value && !!reason.value.trim() && !saving.value)
+const canSave = computed(() => !!props.target && !!content.value && !saving.value)
 
 async function submit() {
   const t = props.target
@@ -73,7 +73,7 @@ const textFields: { key: 'location' | 'checks' | 'manager' | 'note', label: stri
   <UModal
     v-model:open="open"
     :title="title"
-    description="手書きは点呼簿の上の書き足しです (点呼の記録そのものは変わりません)。理由を入れて保存します"
+    description="手書きは点呼簿の上の書き足しです (点呼の記録そのものは変わりません)"
     :ui="{ overlay: 'print:hidden', content: 'print:hidden sm:max-w-2xl' }"
   >
     <template #body>
@@ -103,7 +103,7 @@ const textFields: { key: 'location' | 'checks' | 'manager' | 'note', label: stri
             <UInput v-model="form[f.key]" class="w-full" />
           </UFormField>
         </template>
-        <UFormField label="理由" required>
+        <UFormField label="理由">
           <UTextarea v-model="reason" :rows="2" class="w-full" placeholder="例: 電話点呼の記録を手で書き足す" />
         </UFormField>
         <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" />

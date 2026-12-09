@@ -12,7 +12,7 @@ import {
   type LinkKind,
   type PhaseKey,
 } from '~/utils/tenko-book-table'
-import { crewTarget, newMidTarget, statusTarget, tenkoTarget, type EntryTarget } from '~/utils/tenko-book-entries'
+import { ENTRY_SLOT_LABELS, crewTarget, newMidTarget, statusTarget, tenkoTarget, type EntryTarget } from '~/utils/tenko-book-entries'
 
 // 大石運輸倉庫の「点呼記録簿」1 枚 (営業所 1 つ分、または所属未確定)。
 // 上部 (会社名・タイトル・押印欄・日付・伝達事項) と表。印刷でも営業所ごとにこの形で出す
@@ -165,10 +165,13 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
                 <span v-else>{{ row.crew }}</span>
                 <UButton
                   v-if="row.rowKey && !row.crewEntry"
-                  label="書く"
+                  icon="i-lucide-pencil"
+                  aria-label="乗務員を書く"
+                  title="乗務員を書く"
                   size="xs"
                   color="neutral"
                   variant="ghost"
+                  square
                   class="print:hidden"
                   @click="openWrite(row, crewTarget(row))"
                 />
@@ -183,19 +186,24 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
               </div>
             </td>
             <td :class="[td, { 'book-manual': !!row.statusEntry }]">
-              <button v-if="row.statusEntry" type="button" class="text-left whitespace-pre-line" @click="openEntryHistory(row, statusTarget(row))">{{ row.trips[0] }}</button>
-              <template v-else>
-                <div v-for="t in row.trips" :key="t">{{ t }}</div>
-              </template>
-              <UButton
-                v-if="row.rowKey && !row.statusEntry"
-                label="書く"
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                class="print:hidden"
-                @click="openWrite(row, statusTarget(row))"
-              />
+              <div class="flex items-start gap-1">
+                <button v-if="row.statusEntry" type="button" class="text-left whitespace-pre-line" @click="openEntryHistory(row, statusTarget(row))">{{ row.trips[0] }}</button>
+                <div v-else>
+                  <div v-for="t in row.trips" :key="t">{{ t }}</div>
+                </div>
+                <UButton
+                  v-if="row.rowKey && !row.statusEntry"
+                  icon="i-lucide-pencil"
+                  aria-label="運行状況を書く"
+                  title="運行状況を書く"
+                  size="xs"
+                  color="neutral"
+                  variant="ghost"
+                  square
+                  class="print:hidden"
+                  @click="openWrite(row, statusTarget(row))"
+                />
+              </div>
             </td>
             <template v-for="p in BOOK_PHASES" :key="p.key">
               <template v-for="col in p.columns" :key="`${p.key}-${col}`">
@@ -234,30 +242,38 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
                     </button>
                     <UButton
                       v-else-if="slotOf(row, p.key, col)?.canBorrow"
-                      label="借りる"
+                      icon="i-lucide-link"
+                      :aria-label="`${ENTRY_SLOT_LABELS[p.key]}に点呼を借りる`"
+                      :title="`${ENTRY_SLOT_LABELS[p.key]}に点呼を借りる`"
                       size="xs"
                       color="neutral"
-                      variant="outline"
+                      variant="ghost"
+                      square
                       class="print:hidden"
                       @click="openBorrow(row, p.key)"
                     />
                     <UButton
                       v-if="col === 'time' && p.key !== 'mid' && row.rowKey && !c.manual"
-                      label="書く"
+                      icon="i-lucide-pencil"
+                      :aria-label="`${ENTRY_SLOT_LABELS[p.key]}を書く`"
+                      :title="`${ENTRY_SLOT_LABELS[p.key]}を書く`"
                       size="xs"
                       color="neutral"
                       variant="ghost"
+                      square
                       class="print:hidden"
                       @click="openWrite(row, cellTarget(row, p.key, c))"
                     />
                   </div>
                   <UButton
                     v-if="col === 'time' && p.key === 'mid' && row.rowKey"
-                    label="追加"
                     icon="i-lucide-plus"
+                    aria-label="中間を追加"
+                    title="中間を追加"
                     size="xs"
                     color="neutral"
                     variant="ghost"
+                    square
                     class="print:hidden"
                     @click="addMid(row)"
                   />

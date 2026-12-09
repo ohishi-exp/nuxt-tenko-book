@@ -85,14 +85,14 @@ describe('まとめて登録', () => {
 })
 
 describe('locationHistoryItems', () => {
-  it('新しい順。やめた行は「登録をやめた」、営業所名・変えた人・前の値が空なら「—」', () => {
+  it('新しい順。やめた行は「登録をやめた」、営業所名・変えた人・前の値が空なら「—」、未記入の理由は空', () => {
     const list: LocationHistory[] = [
       { office_id: 'o1', office_name: '本社', reason: '登録', previous_label: '空欄', changed_by_name: '管理者甲', created_at: '2026-12-08T01:00:00Z' },
-      { office_id: null, office_name: null, reason: 'やめる', previous_label: '', changed_by_name: '', created_at: '2026-12-08T03:00:00Z' },
+      { office_id: null, office_name: null, reason: '（未記入）', previous_label: '', changed_by_name: '', created_at: '2026-12-08T03:00:00Z' },
       { office_id: 'o2', office_name: null, reason: '変更', previous_label: '本社', changed_by_name: '管理者乙', created_at: '2026-12-08T02:00:00Z' },
     ]
     expect(locationHistoryItems(list)).toEqual([
-      { key: '2026-12-08T03:00:00Z/0', changedAt: '12/08 12:00', changedBy: '—', previous: '—', office: '登録をやめた', reason: 'やめる' },
+      { key: '2026-12-08T03:00:00Z/0', changedAt: '12/08 12:00', changedBy: '—', previous: '—', office: '登録をやめた', reason: '' },
       { key: '2026-12-08T02:00:00Z/1', changedAt: '12/08 11:00', changedBy: '管理者乙', previous: '本社', office: '—', reason: '変更' },
       { key: '2026-12-08T01:00:00Z/2', changedAt: '12/08 10:00', changedBy: '管理者甲', previous: '空欄', office: '本社', reason: '登録' },
     ])

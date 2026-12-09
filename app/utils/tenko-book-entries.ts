@@ -12,6 +12,7 @@ import {
   formatTenkoTime,
   manualBookCell,
   previousLabel,
+  shownReason,
   type BookCell,
   type BookRow,
   type Choice,
@@ -307,7 +308,7 @@ export function entryHistoryItems(entries: EntryHistory[]): EntryHistoryItem[] {
       changedBy: e.changed_by_name || EMPTY,
       previous: e.previous_label || EMPTY,
       content: contentLabel(e.content),
-      reason: e.reason,
+      reason: shownReason(e.reason),
     }))
 }
 

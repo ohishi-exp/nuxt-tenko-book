@@ -101,14 +101,14 @@ describe('linkHistoryItems', () => {
   const links: TenkoLinkHistory[] = [
     { kind: 'pre', tenko_record_id: 'a', recorded_at: '2026-12-06T22:05:00Z', reason: '乗り換え', previous_label: '空欄', changed_by_name: '本田', created_at: '2026-12-08T01:00:00Z' },
     { kind: 'post', tenko_record_id: 'b', recorded_at: '2026-12-07T10:00:00Z', reason: 'x', previous_label: '空欄', changed_by_name: '本田', created_at: '2026-12-08T01:30:00Z' },
-    { kind: 'pre', tenko_record_id: null, recorded_at: null, reason: '間違い', previous_label: '7:05', changed_by_name: '', created_at: '2026-12-08T02:00:00Z' },
+    { kind: 'pre', tenko_record_id: null, recorded_at: null, reason: '（未記入）', previous_label: '7:05', changed_by_name: '', created_at: '2026-12-08T02:00:00Z' },
     { kind: 'pre', tenko_record_id: 'a', recorded_at: '2026-12-06T22:05:00Z', reason: 'もう一度', previous_label: '', changed_by_name: '鈴木', created_at: '2026-12-08T03:00:00Z' },
   ]
 
-  it('その欄の行だけを新しい順に (日時は JST で日付つき、やめた行は「借りるのをやめた」)', () => {
+  it('その欄の行だけを新しい順に (日時は JST で日付つき、やめた行は「借りるのをやめた」、未記入の理由は空)', () => {
     expect(linkHistoryItems(links, 'pre', DATE)).toEqual([
       { key: '2026-12-08T03:00:00Z/0', changedAt: '12/08 12:00', changedBy: '鈴木', previous: '—', tenkoTime: '7:05', reason: 'もう一度' },
-      { key: '2026-12-08T02:00:00Z/1', changedAt: '12/08 11:00', changedBy: '—', previous: '7:05', tenkoTime: '借りるのをやめた', reason: '間違い' },
+      { key: '2026-12-08T02:00:00Z/1', changedAt: '12/08 11:00', changedBy: '—', previous: '7:05', tenkoTime: '借りるのをやめた', reason: '' },
       { key: '2026-12-08T01:00:00Z/2', changedAt: '12/08 10:00', changedBy: '本田', previous: '空欄', tenkoTime: '7:05', reason: '乗り換え' },
     ])
     expect(linkHistoryItems(links, 'post', DATE).map(i => i.tenkoTime)).toEqual(['19:00'])
@@ -172,5 +172,9 @@ describe('linkBody', () => {
   it('やめる: 点呼は null、前の値は今の欄の文字', () => {
     const b = linkBody({ ...slot, previousLabel: '19:00' }, DATE, null, '間違い', '本田')
     expect([b.tenko_record_id, b.previous_label]).toEqual([null, '19:00'])
+  })
+
+  it('理由は任意: 空白だけなら空のまま送る', () => {
+    expect(linkBody(slot, DATE, 't1', ' \n', '本田').reason).toBe('')
   })
 })
