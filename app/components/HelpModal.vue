@@ -17,6 +17,9 @@ const open = defineModel<boolean>('open', { required: true })
         <section v-for="s in HELP_SECTIONS" :key="s.title" class="space-y-1">
           <h3 class="font-bold">{{ s.title }}</h3>
           <p v-for="(line, i) in s.lines" :key="i" class="text-sm">{{ line }}</p>
+          <a v-if="s.image" :href="s.image.src" target="_blank" rel="noopener" class="block pt-1" title="押すと大きく開きます">
+            <img :src="s.image.src" :alt="s.image.alt" loading="lazy" class="max-h-80 max-w-full rounded border border-(--ui-border)">
+          </a>
         </section>
       </div>
     </template>
