@@ -11,8 +11,12 @@ import {
   shiftDate,
   toBookRow,
   toCell,
+  unassignedReason,
+  unmappedLabel,
   yesterdayJst,
   type Book,
+  type OfficeSourceEntry,
+  type Unassigned,
   type Row,
   type Tenko,
 } from '~/utils/tenko-book-table'
@@ -201,6 +205,61 @@ describe('reasonLabel', () => {
   })
 })
 
+const ICHIBAN = { code: '10', name: '第一部' }
+const DTAKO = { code: '3', name: '本社営業所' }
+const ICHIBAN_SRC: OfficeSourceEntry = { source: 'ichiban_dept', code: '10', office_id: 'o1' }
+const DTAKO_SRC: OfficeSourceEntry = { source: 'dtako_office', code: '3', office_id: 'o1' }
+
+function unmapped(over: Partial<Unassigned> = {}): Unassigned {
+  return { row: row(), ichiban_dept: ICHIBAN, dtako_office: DTAKO, reason: 'unmapped', ...over }
+}
+
+describe('unmappedLabel', () => {
+  it('一番星の部門だけ未登録', () => {
+    expect(unmappedLabel(unmapped(), [DTAKO_SRC])).toBe('一番星の部門が対応表に未登録')
+  })
+
+  it('デジタコの営業所だけ未登録', () => {
+    expect(unmappedLabel(unmapped(), [ICHIBAN_SRC])).toBe('デジタコの営業所が対応表に未登録')
+  })
+
+  it('両方未登録', () => {
+    expect(unmappedLabel(unmapped(), [])).toBe('一番星の部門とデジタコの営業所が対応表に未登録')
+  })
+
+  it('同じコードでも source が違えば登録とみなさない', () => {
+    const swapped: OfficeSourceEntry[] = [
+      { source: 'dtako_office', code: '10', office_id: 'o1' },
+      { source: 'ichiban_dept', code: '3', office_id: 'o1' },
+    ]
+    expect(unmappedLabel(unmapped(), swapped)).toBe('一番星の部門とデジタコの営業所が対応表に未登録')
+  })
+
+  it('両方とも登録済み (応答と食い違う) なら今の文言のまま', () => {
+    expect(unmappedLabel(unmapped(), [ICHIBAN_SRC, DTAKO_SRC])).toBe('対応表に未登録')
+  })
+
+  it('所属が無い側は未登録に数えない', () => {
+    expect(unmappedLabel(unmapped({ ichiban_dept: null }), [])).toBe('デジタコの営業所が対応表に未登録')
+    expect(unmappedLabel(unmapped({ dtako_office: null }), [])).toBe('一番星の部門が対応表に未登録')
+    expect(unmappedLabel(unmapped({ ichiban_dept: null, dtako_office: null }), [])).toBe('対応表に未登録')
+  })
+})
+
+describe('unassignedReason', () => {
+  it('対応表が取れなければ「対応表に未登録」のまま', () => {
+    expect(unassignedReason(unmapped(), null)).toBe('対応表に未登録')
+  })
+
+  it('対応表が取れていれば未登録の側を分ける', () => {
+    expect(unassignedReason(unmapped(), [ICHIBAN_SRC])).toBe('デジタコの営業所が対応表に未登録')
+  })
+
+  it('unmapped 以外の理由は対応表があっても今の文言', () => {
+    expect(unassignedReason(unmapped({ reason: 'mismatch' }), [])).toBe('所属が食い違い')
+  })
+})
+
 describe('buildBookView', () => {
   it('空なら表なし・注意なし・区別なしの列なし', () => {
     expect(buildBookView(book(), DATE)).toEqual({
@@ -241,6 +300,12 @@ describe('buildBookView', () => {
       unassigned: [{ row: row(), ichiban_dept: null, dtako_office: null, reason: 'unmapped' }],
     }), DATE)
     expect(v.needsMapping).toBe(true)
+  })
+
+  it('対応表を渡せば「対応表に未登録」をどちら側かで分ける (渡さなければ分けない)', () => {
+    const b = book({ unassigned: [unmapped()] })
+    expect(buildBookView(b, DATE, [ICHIBAN_SRC]).unassigned[0]!.reason).toBe('デジタコの営業所が対応表に未登録')
+    expect(buildBookView(b, DATE).unassigned[0]!.reason).toBe('対応表に未登録')
   })
 
   it('区別なしの点呼が営業所の表にあれば hasNormal', () => {

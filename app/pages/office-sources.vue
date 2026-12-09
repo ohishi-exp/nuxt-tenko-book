@@ -4,6 +4,7 @@ import {
   buildSourceTables,
   describeSaveFailure,
   planSave,
+  unsetCountLabel,
   type SourceRow,
   type SourceTables,
 } from '~/utils/office-sources'
@@ -77,6 +78,7 @@ const td = 'border border-(--ui-border) px-2 py-1 whitespace-nowrap'
         <ULink to="/" class="text-sm text-(--ui-text-muted) underline">← 点呼簿へ戻る</ULink>
         <h1 class="text-xl font-bold">営業所の対応表</h1>
         <p class="text-sm text-(--ui-text-muted)">一番星の部門とデジタコの営業所が、どの点呼の営業所に当たるかを選びます。</p>
+        <p class="text-sm text-(--ui-text-muted)">一番星の部門とデジタコの営業所の両方を登録してください。片方だけでは点呼簿の営業所の表に入りません。</p>
       </div>
       <UButton
         label="再読み込み"
@@ -95,7 +97,10 @@ const td = 'border border-(--ui-border) px-2 py-1 whitespace-nowrap'
 
     <template v-else-if="tables">
       <section v-for="s in sections" :key="s.key" class="space-y-2">
-        <h2 class="text-lg font-bold">{{ s.title }}</h2>
+        <div class="flex flex-wrap items-baseline gap-x-3">
+          <h2 class="text-lg font-bold">{{ s.title }}</h2>
+          <span v-if="!s.unavailable && unsetCountLabel(s.rows)" class="text-sm text-(--ui-warning)">{{ unsetCountLabel(s.rows) }}</span>
+        </div>
         <UAlert
           v-if="s.unavailable"
           color="warning"

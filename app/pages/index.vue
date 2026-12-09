@@ -17,9 +17,13 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const book = await api.book(day)
+    // 対応表は「対応表に未登録」をどちら側かで分けるためだけに取る (失敗しても点呼簿は出す)
+    const [book, sources] = await Promise.all([
+      api.book(day),
+      api.officeSources().then(r => r.sources, () => null),
+    ])
     if (mySeq !== seq) return
-    view.value = buildBookView(book, day)
+    view.value = buildBookView(book, day, sources)
   }
   catch (e) {
     if (mySeq !== seq) return
@@ -90,9 +94,12 @@ onMounted(load)
 
       <section v-if="view.unassigned.length" class="space-y-2">
         <h2 class="text-lg font-bold">所属未確定</h2>
-        <p v-if="view.needsMapping">
-          <ULink to="/office-sources" class="text-(--ui-primary) underline">営業所の対応表を登録する</ULink>
-        </p>
+        <div v-if="view.needsMapping" class="space-y-1">
+          <p>
+            <ULink to="/office-sources" class="text-(--ui-primary) underline">営業所の対応表を登録する</ULink>
+          </p>
+          <p class="text-sm text-(--ui-text-muted)">一番星の部門とデジタコの営業所の両方を登録すると、営業所の表に入ります。</p>
+        </div>
         <BookTable :rows="view.unassigned" :has-normal="view.hasNormal" unassigned />
       </section>
     </template>

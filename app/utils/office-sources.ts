@@ -5,7 +5,7 @@
  * - 登録は `PUT /office-sources/{source}/{code}` body `{office_id}`、未設定に戻すのは `DELETE` 同じ path
  */
 import { errorStatus } from './tenko-book-api'
-import { officeHeading } from './tenko-book-table'
+import { officeHeading, type OfficeSourceEntry } from './tenko-book-table'
 
 export type SourceKind = 'ichiban_dept' | 'dtako_office'
 
@@ -18,7 +18,7 @@ export interface OfficeSources {
   offices: { id: string, name: string, company_name?: string | null }[]
   ichiban_depts: CodeName[]
   dtako_offices: CodeName[]
-  sources: { source: string, code: string, office_id: string }[]
+  sources: OfficeSourceEntry[]
   ichiban_ok: boolean
 }
 
@@ -67,6 +67,12 @@ export function buildSourceTables(res: OfficeSources): SourceTables {
     dtako: toRows('dtako_office', res.dtako_offices, mapped),
     ichibanOk: res.ichiban_ok,
   }
+}
+
+/** 表の見出しの横の「未登録 N 件」(営業所を選んでいない行の数。0 件なら空) */
+export function unsetCountLabel(rows: SourceRow[]): string {
+  const n = rows.filter(r => r.officeId === UNSET).length
+  return n > 0 ? `未登録 ${n} 件` : ''
 }
 
 export type SaveAction = { kind: 'put', officeId: string } | { kind: 'delete' } | null
