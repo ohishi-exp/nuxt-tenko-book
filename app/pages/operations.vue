@@ -17,7 +17,13 @@ const view = computed(() => (book.value ? filterByOffice(buildOperationsView(boo
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <DayPicker v-model="date" :loading="loading" @move="move" @reload="load" />
-        <USelect v-model="office" :items="officeItems" aria-label="営業所" class="min-w-48" />
+        <USelect
+          v-model="office"
+          :items="officeItems"
+          aria-label="営業所"
+          class="min-w-80 max-w-full"
+          :ui="{ value: 'whitespace-normal', content: 'min-w-fit max-w-(--reka-select-content-available-width)', itemLabel: 'whitespace-normal' }"
+        />
       </div>
     </div>
 
