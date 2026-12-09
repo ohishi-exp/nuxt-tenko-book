@@ -16,11 +16,15 @@ const props = defineProps<{
   /** 書く欄 (無ければ閉じている) */
   target: EntryTarget | null
   date: string
+  /** 空欄で点呼を借りられる (乗務前・乗務後のデジタコの行)。「点呼を借りる」を出す */
+  canBorrow?: boolean
 }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{
   /** 保存できた (点呼簿を読み直す) */
   saved: []
+  /** 「点呼を借りる」が押された (この画面を閉じて借りる画面へ) */
+  borrow: []
 }>()
 
 const api = useTenkoBookApi()
@@ -58,6 +62,11 @@ async function submit() {
     open.value = false
     emit('saved')
   }
+}
+
+function borrowInstead() {
+  open.value = false
+  emit('borrow')
 }
 
 /** 様式の入力欄 (文字の欄) */
@@ -106,6 +115,10 @@ const textFields: { key: 'location' | 'checks' | 'manager' | 'note', label: stri
         <UFormField label="理由">
           <UTextarea v-model="reason" :rows="2" class="w-full" placeholder="例: 電話点呼の記録を手で書き足す" />
         </UFormField>
+        <div v-if="canBorrow" class="flex items-center gap-2 border-t border-(--ui-border) pt-3 text-sm">
+          <span class="text-(--ui-text-muted)">手で書く代わりに、その乗務員のその日の点呼を借りることもできます</span>
+          <UButton label="点呼を借りる" icon="i-lucide-link" size="xs" color="neutral" variant="outline" class="shrink-0" @click="borrowInstead" />
+        </div>
         <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" />
       </div>
     </template>

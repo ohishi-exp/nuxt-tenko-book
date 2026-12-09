@@ -5,6 +5,7 @@ import {
   PRESENCE_ITEMS,
   PRINT_MANUAL_COLOR_KEY,
   UNSET,
+  cellClick,
   cellLabel,
   contentLabel,
   crewTarget,
@@ -66,6 +67,21 @@ describe('cellLabel', () => {
 
   it('空欄は空', () => {
     expect(cellLabel(toBookCell(null, DATE))).toBe('')
+  })
+})
+
+describe('欄を押したら (cellClick)', () => {
+  it('手書きが無ければ書く、あれば履歴。中間に足すときは「中間を追加」', () => {
+    const pre = tenkoTarget(bookRow(), 'pre', toBookCell(null, DATE))!
+    expect(cellClick(pre, false)).toEqual({ open: 'write', target: pre, label: '乗務前を書く' })
+    expect(cellClick(pre, true)).toEqual({ open: 'history', target: pre, label: '乗務前の手書きの履歴' })
+    const mid = newMidTarget(bookRow(), 'u1')!
+    expect(cellClick(mid, false)!.label).toBe('中間を追加')
+    expect(cellClick(mid, true)!.label).toBe('中間の手書きの履歴')
+  })
+
+  it('書けない欄 (所属未確定) は何も開かない', () => {
+    expect(cellClick(null, false)).toBeNull()
   })
 })
 

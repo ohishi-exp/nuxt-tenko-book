@@ -167,6 +167,25 @@ export function newMidTarget(row: BookRow, entryKey: string): EntryTarget | null
   return { rowKey: row.rowKey, slot: 'mid', entryKey, previousLabel: previousLabel(''), content: null }
 }
 
+/** 表の欄を押したときに開くもの (書く / 手書きの履歴) と、その読み上げの名前 */
+export interface CellClick {
+  open: 'write' | 'history'
+  target: EntryTarget
+  /** aria-label (「乗務前を書く」「乗務前の手書きの履歴」、中間に足すときは「中間を追加」) */
+  label: string
+}
+
+/**
+ * 欄を押したら何を開くか。手書きがある欄 (manual) は履歴、無ければ書く。
+ * 書けない欄 (所属未確定の行: target が null) は何も開かない
+ */
+export function cellClick(target: EntryTarget | null, manual: boolean): CellClick | null {
+  if (!target) return null
+  const name = ENTRY_SLOT_LABELS[target.slot]
+  if (manual) return { open: 'history', target, label: `${name}の手書きの履歴` }
+  return { open: 'write', target, label: target.slot === 'mid' ? '中間を追加' : `${name}を書く` }
+}
+
 /** 保存の body。content が null なら手書きを消す。理由は前後の空白を除く */
 export function entryBody(target: EntryTarget, date: string, content: EntryContent | null, reason: string, changedBy: string): EntryBody {
   return {
