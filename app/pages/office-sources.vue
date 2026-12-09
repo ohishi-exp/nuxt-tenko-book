@@ -72,7 +72,7 @@ const td = 'border border-(--ui-border) px-2 py-1 whitespace-nowrap'
 </script>
 
 <template>
-  <div class="space-y-4">
+  <div class="mx-auto max-w-7xl space-y-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="space-y-1">
         <ULink to="/" class="text-sm text-(--ui-text-muted) underline">← 点呼簿へ戻る</ULink>

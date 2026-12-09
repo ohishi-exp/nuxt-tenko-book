@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   EMPTY,
+  FIELD_HEADING_LINES,
   FIELD_LABELS,
   PHASES,
   REASON_LABELS,
@@ -246,6 +247,18 @@ describe('PHASES', () => {
   })
 })
 
+describe('FIELD_HEADING_LINES', () => {
+  it('見出しは語の切れ目で 2 行に分け、つなげると欄の名前になる', () => {
+    for (const [field, label] of Object.entries(FIELD_LABELS)) {
+      const lines = FIELD_HEADING_LINES[field as keyof typeof FIELD_LABELS]
+      expect(lines).toHaveLength(2)
+      expect(lines.join('')).toBe(label)
+    }
+    expect(FIELD_HEADING_LINES.time).toEqual(['点呼', '日時'])
+    expect(FIELD_HEADING_LINES.detector).toEqual(['アルコール検知器の', '使用の有無'])
+  })
+})
+
 describe('formatDrunk', () => {
   it('normal で値 0・値なし・pass は「無」', () => {
     expect(formatDrunk('normal', 0)).toBe('無')
@@ -460,9 +473,9 @@ describe('reasonLabel / unplacedNotice', () => {
 })
 
 describe('vehicleKirokuRows', () => {
-  it('運行の無い車両は乗務員名を空にして車両だけの 1 行 (点呼は全部「—」)', () => {
+  it('運行の無い車両は運転者名を「—」にして車両だけの 1 行 (点呼は全部「—」)', () => {
     expect(vehicleKirokuRows(vehicle(), DATE)).toEqual([
-      { key: '0101', driver: '', vehicle: '札幌 100 あ 1234', pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '' },
+      { key: '0101', driver: EMPTY, vehicle: '札幌 100 あ 1234', pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '' },
     ])
   })
 
@@ -521,7 +534,7 @@ describe('buildKirokuView', () => {
     expect(view.unassigned).toEqual([{
       key: 'e9',
       driver: '佐藤',
-      vehicle: '',
+      vehicle: EMPTY,
       pre: [toKirokuCell(tenko(), DATE)],
       mid: [BLANK],
       post: [BLANK],

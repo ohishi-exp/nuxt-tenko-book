@@ -32,4 +32,11 @@
     min-width: 0 !important;
     padding: 1px 2px !important;
   }
+
+  /* 先頭の 2 列 (運転者名・車両番号) と見出しの各行は折り返さない (見出しの改行は語の切れ目で持たせてある) */
+  .print-table .print-col-driver,
+  .print-table .print-col-vehicle,
+  .print-table .print-nowrap {
+    white-space: nowrap !important;
+  }
 }

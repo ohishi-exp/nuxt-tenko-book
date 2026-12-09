@@ -3,7 +3,7 @@
  *
  * - 応答は rust-tenko-book-worker の `GET /api/tenko-book/vehicle-book?date=YYYY-MM-DD`
  *   (crates/tenko-book/src/vehicle_book.rs の `VehicleBook`。点呼の中身は book.rs の `Tenko`)
- * - 1 行 = 営業所の車両 × 乗務員 (運行の無い車両は乗務員名を空にして車両だけ)
+ * - 1 行 = 営業所の車両 × 乗務員 (運行の無い車両は運転者名を「—」にして車両だけ)
  * - 点呼の時刻 (`recorded_at`) は本物の UTC。表示は JST、日付の境目も JST
  * - デジタコの日時 (`garage_out_at` 等) は末尾に `Z` が付くが中身は日本時間の壁時計。
  *   時差を足さずに文字列の日付・時刻をそのまま使う (`formatDtakoWallClock`)
@@ -235,6 +235,25 @@ export const FIELD_LABELS: Record<KirokuField, string> = {
   manager: '点呼執行者',
 }
 
+/**
+ * 表の列見出し (語の切れ目で改行した行の並び。各行は折り返さない)。
+ * つなげると `FIELD_LABELS` と同じ文字列になる
+ */
+export const FIELD_HEADING_LINES: Record<KirokuField, string[]> = {
+  time: ['点呼', '日時'],
+  method: ['点呼', '方法'],
+  detector: ['アルコール検知器の', '使用の有無'],
+  drunk: ['酒気帯び', 'の有無'],
+  health: ['疾病・疲労等', 'の状況'],
+  sleep: ['睡眠の', '状況'],
+  inspection: ['日常点検の', '状況'],
+  vehicleRoad: ['自動車・道路及び', '運行の状況'],
+  alternation: ['交替運転者に', '対する通知'],
+  instruction: ['指示', '事項'],
+  other: ['その他', '必要な事項'],
+  manager: ['点呼', '執行者'],
+}
+
 export type PhaseKey = 'pre' | 'mid' | 'post'
 
 export interface Phase {
@@ -354,9 +373,9 @@ export function otherTenkos(row: Row): Tenko[] {
 /** 記録簿の 1 行 */
 export interface KirokuRow {
   key: string
-  /** 運転者名 (運行の無い車両は空) */
+  /** 運転者名の列 (運行の無い車両は「—」) */
   driver: string
-  /** 車両番号の段 (車両名。所属未確定は空) */
+  /** 車両番号の列 (車両名。所属未確定は「—」) */
   vehicle: string
   /** 欄ごとに 1 件ずつ縦に並べる (乗務前・乗務後は 1 件、中間点呼は 0 件以上。点呼が無ければ「—」の 1 件) */
   pre: KirokuCell[]
@@ -481,9 +500,9 @@ function kirokuRow(key: string, driver: string, vehicle: string, row: Row | null
   }
 }
 
-/** 車両 1 台 → 記録簿の行 (乗務員ごとに 1 行。乗務員が居なければ車両だけの 1 行) */
+/** 車両 1 台 → 記録簿の行 (乗務員ごとに 1 行。乗務員が居なければ運転者名「—」の 1 行) */
 export function vehicleKirokuRows(v: VehicleRow, date: string): KirokuRow[] {
-  if (!v.crews.length) return [kirokuRow(v.vehicle_cd, '', v.vehicle_name, null, date)]
+  if (!v.crews.length) return [kirokuRow(v.vehicle_cd, EMPTY, v.vehicle_name, null, date)]
   return v.crews.map(c => kirokuRow(`${v.vehicle_cd}/${c.employee_id}`, c.name, v.vehicle_name, c, date))
 }
 
@@ -497,7 +516,7 @@ export function buildKirokuView(book: VehicleBook, date: string): KirokuView {
       tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),
     })),
     unassigned: book.unassigned.map(u => ({
-      ...kirokuRow(u.row.employee_id, u.row.name, '', u.row, date),
+      ...kirokuRow(u.row.employee_id, u.row.name, EMPTY, u.row, date),
       reason: reasonLabel(u.reason),
     })),
     unassignedTenkos: collectTenkos(book.unassigned.map(u => ({ row: u.row, vehicle: '' })), date),
