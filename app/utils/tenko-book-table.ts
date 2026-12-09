@@ -1,13 +1,14 @@
 /**
- * 1 日分の点呼簿を、全ト協の「点呼記録簿」記入例の列で組み立てる。
+ * 1 日分の点呼簿を、大石運輸倉庫の「点呼記録簿」の様式 (乗務前始業 / 中間電話 / 乗務後終業) で組み立てる。
  *
  * - 応答は rust-tenko-book-worker の `GET /api/tenko-book/vehicle-book?date=YYYY-MM-DD`
  *   (crates/tenko-book/src/vehicle_book.rs の `VehicleBook`。点呼の中身は book.rs の `Tenko`)
- * - 1 行 = 営業所の車両 × 乗務員 (運行の無い車両は運転者名を「—」にして車両だけ)
+ * - 1 行 = 営業所の車両 × 乗務員 (運行の無い車両は乗務員を空にして車両だけ)
+ * - 点呼の無い欄は空 (印刷して手書きできるように)。丸で囲む欄は選択肢を並べ、該当だけ丸 (`Choice`)
  * - 点呼の時刻 (`recorded_at`) は本物の UTC。表示は JST、日付の境目も JST
  * - デジタコの日時 (`garage_out_at` 等) は末尾に `Z` が付くが中身は日本時間の壁時計。
  *   時差を足さずに文字列の日付・時刻をそのまま使う (`formatDtakoWallClock`)
- * - 出庫・帰庫・運行の様子は「運行の確認」画面 (`operations-table.ts`) に出す
+ * - 出庫・帰庫は「運行の確認」画面 (`operations-table.ts`) に出す
  */
 
 /** 自己申告 (book.rs `SelfDeclaration`)。記録に無ければ null */
@@ -140,11 +141,14 @@ export function shiftDate(date: string, days: number): string {
   return toDateString(parseDate(date) + days * DAY_MS)
 }
 
-/** 印刷の見出しの日付 (「2026年12月7日」。形が違えばそのまま) */
-export function printDateLabel(date: string): string {
+const WEEKDAYS = ['日', '月', '火', '水', '木', '金', '土']
+
+/** 様式の日付 (「2026 年 12 月 7 日 ( 月 )」。形が違えばそのまま) */
+export function bookDateLabel(date: string): string {
   const m = DATE_RE.exec(date)
   if (!m) return date
-  return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`
+  const weekday = WEEKDAYS[new Date(parseDate(date)).getUTCDay()]
+  return `${m[1]} 年 ${Number(m[2])} 月 ${Number(m[3])} 日 ( ${weekday} )`
 }
 
 /** now の JST での前日 (YYYY-MM-DD)。画面の既定 */
@@ -205,159 +209,225 @@ export function officeHeading(officeName: string, companyName?: string | null): 
   return companyName ? `${companyName} ${officeName}` : officeName
 }
 
-/** 記録簿の点呼 1 件の欄 */
-export type KirokuField =
-  | 'time'
-  | 'method'
-  | 'detector'
-  | 'drunk'
-  | 'health'
-  | 'sleep'
-  | 'inspection'
-  | 'vehicleRoad'
-  | 'alternation'
-  | 'instruction'
-  | 'other'
-  | 'manager'
-
-export const FIELD_LABELS: Record<KirokuField, string> = {
-  time: '点呼日時',
-  method: '点呼方法',
-  detector: 'アルコール検知器の使用の有無',
-  drunk: '酒気帯びの有無',
-  health: '疾病・疲労等の状況',
-  sleep: '睡眠の状況',
-  inspection: '日常点検の状況',
-  vehicleRoad: '自動車・道路及び運行の状況',
-  alternation: '交替運転者に対する通知',
-  instruction: '指示事項',
-  other: 'その他必要な事項',
-  manager: '点呼執行者',
-}
-
-/**
- * 表の列見出し (語の切れ目で改行した行の並び。各行は折り返さない)。
- * つなげると `FIELD_LABELS` と同じ文字列になる
- */
-export const FIELD_HEADING_LINES: Record<KirokuField, string[]> = {
-  time: ['点呼', '日時'],
-  method: ['点呼', '方法'],
-  detector: ['アルコール検知器の', '使用の有無'],
-  drunk: ['酒気帯び', 'の有無'],
-  health: ['疾病・疲労等', 'の状況'],
-  sleep: ['睡眠の', '状況'],
-  inspection: ['日常点検の', '状況'],
-  vehicleRoad: ['自動車・道路及び', '運行の状況'],
-  alternation: ['交替運転者に', '対する通知'],
-  instruction: ['指示', '事項'],
-  other: ['その他', '必要な事項'],
-  manager: ['点呼', '執行者'],
-}
-
 export type PhaseKey = 'pre' | 'mid' | 'post'
 
-export interface Phase {
+/**
+ * 様式の点呼 1 件の列。`alcohol` は「アルコール」の見出しの下に「検知器使用」「酒気帯び」の 2 列。
+ * `license` (免許証)・`certificate` (車検証) はデータが無いので空欄 (手書き用)
+ */
+export type BookColumn = 'time' | 'location' | 'method' | 'license' | 'certificate' | 'alcohol' | 'checks' | 'manager'
+
+/**
+ * 列の見出し (語の切れ目で改行した行の並び。各行は折り返さない)。
+ * `alcohol` は上の段、`detector`・`drunk` はその下の段
+ */
+export const COLUMN_HEADING_LINES: Record<BookColumn | 'detector' | 'drunk', string[]> = {
+  time: ['点呼', '時刻'],
+  location: ['場所'],
+  method: ['対面①', '電話②', '遠隔③'],
+  license: ['免許証'],
+  certificate: ['車検証'],
+  alcohol: ['アルコール'],
+  detector: ['検知器', '使用'],
+  drunk: ['酒気', '帯び'],
+  checks: ['確認', '事項'],
+  manager: ['点呼者'],
+}
+
+/** 表の左端の 3 列 (車番 / 乗務員 / 運行状況) の上の注意書き (1 要素 = 1 行) */
+export const DETECTOR_NOTE: string[] = [
+  '検知器の記入は、対面での始業前点呼時に携帯用検知器の動作確認結果を記録する',
+  '電話点呼の場合は携帯用検知器を使用したかの確認を行なう。',
+]
+
+export interface BookPhase {
   key: PhaseKey
   label: string
-  fields: KirokuField[]
+  /** 大見出しの下の箇条書き (・で 1 行ずつ) */
+  notes: string[]
+  columns: BookColumn[]
 }
 
 /**
- * 記入例の 3 つの点呼と、その欄 (記入例の順)。
- * 乗務途中点呼 (中間点呼) には乗務前・乗務後に入らなかった点呼 (`otherTenkos`) を全部入れる。
- * 全部の点呼は別に点呼一覧 (`collectTenkos`) でも見せる
+ * 大石運輸倉庫の「点呼記録簿」の 3 つの点呼と列 (様式の順)。
+ * 中間には乗務前・乗務後に入らなかった点呼のうち電話点呼だけを入れる (`midTenkos`)。
+ * それ以外は表に出さず、点呼一覧 (`collectTenkos`) でだけ見せる
  */
-export const PHASES: Phase[] = [
+export const BOOK_PHASES: BookPhase[] = [
   {
     key: 'pre',
-    label: '乗務前点呼',
-    fields: ['time', 'method', 'detector', 'drunk', 'health', 'sleep', 'inspection', 'instruction', 'other', 'manager'],
+    label: '乗務前始業点呼',
+    notes: ['日常点検 (異常の有無・備品等)', '健康状態 (疾病・疲労・睡眠不足等)', 'チャート紙・服装'],
+    columns: ['time', 'location', 'method', 'license', 'certificate', 'alcohol', 'checks', 'manager'],
   },
   {
     key: 'mid',
-    label: '乗務途中点呼 (中間点呼)',
-    fields: ['time', 'method', 'detector', 'drunk', 'health', 'sleep', 'instruction', 'other', 'manager'],
+    label: '中間電話 (乗務途中) 点呼',
+    notes: ['健康状態 (疾病・疲労等・睡眠不足等)', '積載品・車輌・道路・天候等の状況'],
+    columns: ['time', 'location', 'alcohol', 'checks', 'manager'],
   },
   {
     key: 'post',
-    label: '乗務後点呼',
-    fields: ['time', 'method', 'detector', 'drunk', 'vehicleRoad', 'alternation', 'instruction', 'other', 'manager'],
+    label: '乗務後終業点呼',
+    notes: ['健康状態 (疾病・疲労)', '車輌・道路及び運行の状況・その他異常の有無', '交代運転者に対する通告'],
+    columns: ['time', 'location', 'method', 'alcohol', 'checks', 'manager'],
   },
 ]
 
-/** 酒気帯びの有無 (normal で値 0 / pass は「無」、検知・超過は「有 (値)」、測定エラー、無ければ「—」) */
-export function formatDrunk(result: string | null, value: number | null): string {
-  if (!result) return EMPTY
-  const detected = `有${value != null ? ` (${value.toFixed(2)})` : ''}`
+/** 大見出しが横に何列またぐか (`alcohol` は 2 列) */
+export function phaseSpan(p: BookPhase): number {
+  return p.columns.reduce((n, c) => n + (c === 'alcohol' ? 2 : 1), 0)
+}
+
+/** 丸で囲む選択肢 1 つ (「1」「有」など) */
+export interface Choice {
+  label: string
+  circled: boolean
+}
+
+function choices(labels: string[], circled: string | null): Choice[] {
+  return labels.map(label => ({ label, circled: label === circled }))
+}
+
+/** 点呼方法 → 様式の番号 (対面 1 / 電話 2 / 遠隔 3。知らない値は null) */
+export function methodNumber(method: string | null): string | null {
+  switch (method) {
+    case '通常点呼':
+    case '対面点呼':
+      return '1'
+    case '電話点呼':
+      return '2'
+    case 'IT点呼':
+    case '遠隔点呼':
+      return '3'
+    default:
+      return null
+  }
+}
+
+/** 対面①電話②遠隔③の欄 (「1・2・3」を並べ、該当の番号を丸) */
+export function methodChoices(method: string | null): Choice[] {
+  return choices(['1', '2', '3'], methodNumber(method))
+}
+
+/** 検知器使用の欄 (「有・無」を並べ、検知器の結果があれば「有」を丸。無ければ丸なし) */
+export function detectorChoices(result: string | null): Choice[] {
+  return choices(['有', '無'], result ? '有' : null)
+}
+
+/** 酒気帯びの判定 (true = 有 / false = 無 / null = 分からない) */
+function drunkPresent(result: string | null, value: number | null): boolean | null {
   switch (result) {
     case 'normal':
-      return value != null && value > 0 ? detected : '無'
+      return value != null && value > 0
     case 'pass':
-      return '無'
+      return false
     case 'fail':
     case 'over':
-      return detected
-    case 'error':
-      return '測定エラー'
+      return true
     default:
-      return result
+      return null
   }
 }
 
-/** 疾病・疲労等 (どちらか true で「有」、両方 false で「無」、分からなければ「—」) */
-export function formatHealth(d: SelfDeclaration): string {
-  if (d.illness || d.fatigue) return '有'
-  if (d.illness === false && d.fatigue === false) return '無'
-  return EMPTY
+/** 酒気帯びの欄 (「有・無」を並べ、正常なら「無」・検知/超過なら「有」を丸) */
+export function drunkChoices(result: string | null, value: number | null): Choice[] {
+  const present = drunkPresent(result, value)
+  return choices(['有', '無'], present == null ? null : present ? '有' : '無')
 }
 
-/** 睡眠の状況 (不足 / 良 / —) */
-export function formatSleep(d: SelfDeclaration): string {
-  if (d.sleep_deprivation == null) return EMPTY
-  return d.sleep_deprivation ? '不足' : '良'
+/** 酒気帯びの欄に小さく添える文字 (「有」なら値、測定エラー、知らない結果はそのまま。他は空) */
+export function drunkNote(result: string | null, value: number | null): string {
+  if (!result) return ''
+  if (result === 'error') return '測定エラー'
+  const present = drunkPresent(result, value)
+  if (present == null) return result
+  return present && value != null ? value.toFixed(2) : ''
 }
 
-/** 日常点検の状況 (良 / 否 / —) */
-export function formatInspection(v: Tenko['daily_inspection']): string {
-  if (v === 'ok') return '良'
-  if (v === 'ng') return '否'
-  return EMPTY
+/** 酒気帯びの有無 (点呼一覧の文言。「無」/「有 (値)」/ 測定エラー / 無ければ「—」) */
+export function formatDrunk(result: string | null, value: number | null): string {
+  if (!result) return EMPTY
+  const present = drunkPresent(result, value)
+  if (present === false) return '無'
+  if (present) return `有${value != null ? ` (${value.toFixed(2)})` : ''}`
+  return drunkNote(result, value)
 }
 
-/** その他必要な事項 (「体温 36.5 / 血圧 120/80」。無ければ「—」) */
-export function formatOther(t: Pick<Tenko, 'temperature' | 'systolic' | 'diastolic'>): string {
-  const parts: string[] = []
-  if (t.temperature != null) parts.push(`体温 ${t.temperature.toFixed(1)}`)
-  if (t.systolic != null && t.diastolic != null) parts.push(`血圧 ${t.systolic}/${t.diastolic}`)
-  return parts.length ? parts.join(' / ') : EMPTY
+/**
+ * 確認事項 (問題があるものだけ短く。何も無ければ「良」)。
+ * 疾病/疲労 →「疾病・疲労」、睡眠不足 →「睡眠不足」、日常点検 ng →「点検否」、
+ * 乗務後の報告 (車輌・道路 / 交代運転者) はその文。指示事項があれば末尾に「(指示: …)」
+ */
+export function formatChecks(t: Tenko): string {
+  const d = t.self_declaration
+  const issues: string[] = []
+  if (d.illness || d.fatigue) issues.push('疾病・疲労')
+  if (d.sleep_deprivation) issues.push('睡眠不足')
+  if (t.daily_inspection === 'ng') issues.push('点検否')
+  if (t.report_vehicle_road_status) issues.push(t.report_vehicle_road_status)
+  if (t.report_driver_alternation) issues.push(t.report_driver_alternation)
+  const base = issues.length ? issues.join('・') : '良'
+  return t.instruction ? `${base} (指示: ${t.instruction})` : base
 }
 
-/** 乗務後の報告 (報告なしなら「異常なし」、空なら「—」) */
-export function formatReport(text: string | null, noReport: boolean | null): string {
-  if (noReport) return '異常なし'
-  return text || EMPTY
+/**
+ * 点呼時刻 (本物の UTC → JST の「H:MM」。時の先頭の 0 は落とす)。
+ * JST の日付が date と違えば「12/08 3:10」。読めなければ文字列のまま
+ */
+export function formatBookTime(recordedAt: string, date: string): string {
+  return formatTenkoTime(recordedAt, date).replace(/(^|\s)0(\d:\d{2})$/, '$1$2')
 }
 
-export type KirokuCell = Record<KirokuField, string>
+/** 様式の点呼 1 件の欄 */
+export interface BookCell {
+  time: string
+  location: string
+  method: Choice[]
+  detector: Choice[]
+  drunk: Choice[]
+  /** 酒気帯びに小さく添える値など (無ければ空) */
+  drunkNote: string
+  checks: string
+  manager: string
+}
 
-/** 点呼 1 件 → 記録簿の欄 (点呼が無ければ全部「—」)。date は選んだ日 */
-export function toKirokuCell(t: Tenko | null, date: string): KirokuCell {
+/** 文字の列 (点呼時刻・場所・確認事項・点呼者) の中身。丸の列 (`method`・`alcohol`) と手書きの列は空 */
+export function cellText(c: BookCell, column: BookColumn): string {
+  switch (column) {
+    case 'time':
+    case 'location':
+    case 'checks':
+    case 'manager':
+      return c[column]
+    default:
+      return ''
+  }
+}
+
+/** 点呼 1 件 → 様式の欄。点呼が無ければ空欄 (選択肢は丸なしで並べる。印刷して手書きできるように) */
+export function toBookCell(t: Tenko | null, date: string): BookCell {
   if (!t) {
-    return Object.fromEntries(Object.keys(FIELD_LABELS).map(k => [k, EMPTY])) as KirokuCell
+    return {
+      time: '',
+      location: '',
+      method: methodChoices(null),
+      detector: detectorChoices(null),
+      drunk: drunkChoices(null, null),
+      drunkNote: '',
+      checks: '',
+      manager: '',
+    }
   }
   return {
-    time: formatTenkoTime(t.recorded_at, date),
-    method: t.tenko_method || EMPTY,
-    detector: t.alcohol_result ? '有' : '無',
-    drunk: formatDrunk(t.alcohol_result, t.alcohol_value),
-    health: formatHealth(t.self_declaration),
-    sleep: formatSleep(t.self_declaration),
-    inspection: formatInspection(t.daily_inspection),
-    vehicleRoad: formatReport(t.report_vehicle_road_status, t.report_no_report),
-    alternation: formatReport(t.report_driver_alternation, t.report_no_report),
-    instruction: t.instruction || EMPTY,
-    other: formatOther(t),
-    manager: t.manager_name || EMPTY,
+    time: formatBookTime(t.recorded_at, date),
+    location: t.location || '',
+    method: methodChoices(t.tenko_method),
+    detector: detectorChoices(t.alcohol_result),
+    drunk: drunkChoices(t.alcohol_result, t.alcohol_value),
+    drunkNote: drunkNote(t.alcohol_result, t.alcohol_value),
+    checks: formatChecks(t),
+    manager: t.manager_name || '',
   }
 }
 
@@ -370,36 +440,48 @@ export function otherTenkos(row: Row): Tenko[] {
   return row.normal ? [row.normal] : []
 }
 
-/** 記録簿の 1 行 */
-export interface KirokuRow {
+/** 中間電話点呼の欄に入れる点呼 (乗務前・乗務後に入らなかった点呼のうち電話点呼だけ。時刻順) */
+export function midTenkos(row: Row): Tenko[] {
+  return otherTenkos(row).filter(t => t.tenko_method === '電話点呼')
+}
+
+/** 様式の 1 行 */
+export interface BookRow {
   key: string
-  /** 運転者名の列 (運行の無い車両は「—」) */
-  driver: string
-  /** 車両番号の列 (車両名。所属未確定は「—」) */
+  /** 車番 (車両名。所属未確定は空) */
   vehicle: string
-  /** 欄ごとに 1 件ずつ縦に並べる (乗務前・乗務後は 1 件、中間点呼は 0 件以上。点呼が無ければ「—」の 1 件) */
-  pre: KirokuCell[]
-  mid: KirokuCell[]
-  post: KirokuCell[]
-  /** その他の点呼の印 (「他 1 件」。無ければ空) */
+  /** 乗務員 (運行の無い車両は空) */
+  crew: string
+  /** 運行状況 (一番星の「発地→着地」を 1 行ずつ。無ければ空) */
+  trips: string[]
+  /** 欄ごとに 1 件ずつ縦に並べる (乗務前・乗務後は 1 件、中間は電話点呼を 1 件以上。点呼が無ければ空欄の 1 件) */
+  pre: BookCell[]
+  mid: BookCell[]
+  post: BookCell[]
+  /** 表に出ていない点呼の印 (「他 1 件」。点呼一覧で見せる。無ければ空) */
   othersLabel: string
 }
 
-export interface KirokuUnassignedRow extends KirokuRow {
+export interface BookUnassignedRow extends BookRow {
   reason: string
 }
 
-export interface KirokuSection {
+export interface BookSection {
   key: string
+  /** 点呼一覧のモーダルの見出し (「会社名 営業所名」) */
   heading: string
-  rows: KirokuRow[]
+  /** 様式の左上の会社名 (無ければ空) */
+  companyName: string
+  /** 日付の行に出す営業所名 */
+  officeName: string
+  rows: BookRow[]
   /** この営業所のその日の点呼の一覧 (モーダル) */
   tenkos: TenkoListItem[]
 }
 
-export interface KirokuView {
-  offices: KirokuSection[]
-  unassigned: KirokuUnassignedRow[]
+export interface BookView {
+  offices: BookSection[]
+  unassigned: BookUnassignedRow[]
   /** 所属未確定の点呼の一覧 */
   unassignedTenkos: TenkoListItem[]
   /** 営業所が決まらない車両の注意 (無ければ null) */
@@ -482,41 +564,45 @@ export function collectTenkos(sources: TenkoSource[], date: string): TenkoListIt
     }))
 }
 
-/** 複数件の点呼 → 欄 (無ければ「—」の 1 件) */
-function kirokuCells(tenkos: Tenko[], date: string): KirokuCell[] {
-  return tenkos.length ? tenkos.map(t => toKirokuCell(t, date)) : [toKirokuCell(null, date)]
+/** 運行状況 (`formatTrips` の「—」だけの 1 行は空に) */
+function bookTrips(trips: Trip[]): string[] {
+  return formatTrips(trips).filter(t => t !== EMPTY)
 }
 
-function kirokuRow(key: string, driver: string, vehicle: string, row: Row | null, date: string): KirokuRow {
+function bookRow(key: string, vehicle: string, row: Row | null, date: string): BookRow {
   const others = row ? otherTenkos(row) : []
+  const mid = row ? midTenkos(row) : []
   return {
     key,
-    driver,
     vehicle,
-    pre: [toKirokuCell(row?.pre ?? null, date)],
-    mid: kirokuCells(others, date),
-    post: [toKirokuCell(row?.post ?? null, date)],
-    othersLabel: othersLabel(others.length),
+    crew: row?.name ?? '',
+    trips: bookTrips(row?.trips ?? []),
+    pre: [toBookCell(row?.pre ?? null, date)],
+    mid: mid.length ? mid.map(t => toBookCell(t, date)) : [toBookCell(null, date)],
+    post: [toBookCell(row?.post ?? null, date)],
+    othersLabel: othersLabel(others.length - mid.length),
   }
 }
 
-/** 車両 1 台 → 記録簿の行 (乗務員ごとに 1 行。乗務員が居なければ運転者名「—」の 1 行) */
-export function vehicleKirokuRows(v: VehicleRow, date: string): KirokuRow[] {
-  if (!v.crews.length) return [kirokuRow(v.vehicle_cd, EMPTY, v.vehicle_name, null, date)]
-  return v.crews.map(c => kirokuRow(`${v.vehicle_cd}/${c.employee_id}`, c.name, v.vehicle_name, c, date))
+/** 車両 1 台 → 様式の行 (乗務員ごとに 1 行。乗務員が居なければ乗務員を空にした 1 行) */
+export function vehicleBookRows(v: VehicleRow, date: string): BookRow[] {
+  if (!v.crews.length) return [bookRow(v.vehicle_cd, v.vehicle_name, null, date)]
+  return v.crews.map(c => bookRow(`${v.vehicle_cd}/${c.employee_id}`, v.vehicle_name, c, date))
 }
 
-/** 応答 → 記録簿の画面 (営業所ごとの表 + 所属未確定 + 注意)。date は選んだ日 */
-export function buildKirokuView(book: VehicleBook, date: string): KirokuView {
+/** 応答 → 点呼記録簿の画面 (営業所ごとの表 + 所属未確定 + 注意)。date は選んだ日 */
+export function buildBookView(book: VehicleBook, date: string): BookView {
   return {
     offices: book.offices.map(o => ({
       key: o.office_id,
       heading: officeHeading(o.office_name, o.company_name),
-      rows: o.vehicles.flatMap(v => vehicleKirokuRows(v, date)),
+      companyName: o.company_name ?? '',
+      officeName: o.office_name,
+      rows: o.vehicles.flatMap(v => vehicleBookRows(v, date)),
       tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),
     })),
     unassigned: book.unassigned.map(u => ({
-      ...kirokuRow(u.row.employee_id, u.row.name, EMPTY, u.row, date),
+      ...bookRow(u.row.employee_id, '', u.row, date),
       reason: reasonLabel(u.reason),
     })),
     unassignedTenkos: collectTenkos(book.unassigned.map(u => ({ row: u.row, vehicle: '' })), date),

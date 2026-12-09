@@ -1,33 +1,39 @@
 import { describe, it, expect } from 'vitest'
 import {
+  BOOK_PHASES,
+  COLUMN_HEADING_LINES,
+  DETECTOR_NOTE,
   EMPTY,
-  FIELD_HEADING_LINES,
-  FIELD_LABELS,
-  PHASES,
   REASON_LABELS,
-  buildKirokuView,
+  bookDateLabel,
+  buildBookView,
+  cellText,
   collectTenkos,
+  detectorChoices,
+  drunkChoices,
+  drunkNote,
+  formatBookTime,
+  formatChecks,
   formatDrunk,
   formatDtakoWallClock,
-  formatHealth,
-  formatInspection,
-  formatOther,
-  formatReport,
-  formatSleep,
   formatTenkoTime,
   formatTrips,
+  methodChoices,
+  methodNumber,
+  midTenkos,
   officeHeading,
   otherTenkos,
-  printDateLabel,
   othersLabel,
+  phaseSpan,
   reasonLabel,
   shiftDate,
-  toKirokuCell,
+  toBookCell,
   unplacedNotice,
-  vehicleKirokuRows,
+  vehicleBookRows,
   yesterdayJst,
+  type BookCell,
+  type Choice,
   type CrewRow,
-  type KirokuCell,
   type Row,
   type Tenko,
   type VehicleBook,
@@ -91,19 +97,20 @@ function book(over: Partial<VehicleBook> = {}): VehicleBook {
   }
 }
 
-const BLANK: KirokuCell = {
-  time: EMPTY,
-  method: EMPTY,
-  detector: EMPTY,
-  drunk: EMPTY,
-  health: EMPTY,
-  sleep: EMPTY,
-  inspection: EMPTY,
-  vehicleRoad: EMPTY,
-  alternation: EMPTY,
-  instruction: EMPTY,
-  other: EMPTY,
-  manager: EMPTY,
+/** 丸を付けた位置 (丸の無い選択肢は除く) */
+function circled(cs: Choice[]): string[] {
+  return cs.filter(c => c.circled).map(c => c.label)
+}
+
+const BLANK: BookCell = {
+  time: '',
+  location: '',
+  method: [{ label: '1', circled: false }, { label: '2', circled: false }, { label: '3', circled: false }],
+  detector: [{ label: '有', circled: false }, { label: '無', circled: false }],
+  drunk: [{ label: '有', circled: false }, { label: '無', circled: false }],
+  drunkNote: '',
+  checks: '',
+  manager: '',
 }
 
 describe('shiftDate', () => {
@@ -117,13 +124,16 @@ describe('shiftDate', () => {
   })
 })
 
-describe('printDateLabel', () => {
-  it('「2026年12月7日」の形に', () => {
-    expect(printDateLabel('2026-12-07')).toBe('2026年12月7日')
+
+describe('bookDateLabel', () => {
+  it('「2026 年 12 月 7 日 ( 月 )」の形に (曜日つき)', () => {
+    expect(bookDateLabel('2026-12-07')).toBe('2026 年 12 月 7 日 ( 月 )')
+    expect(bookDateLabel('2021-02-01')).toBe('2021 年 2 月 1 日 ( 月 )')
+    expect(bookDateLabel('2026-12-13')).toBe('2026 年 12 月 13 日 ( 日 )')
   })
 
   it('形が違えばそのまま', () => {
-    expect(printDateLabel('')).toBe('')
+    expect(bookDateLabel('')).toBe('')
   })
 })
 
@@ -228,34 +238,107 @@ describe('officeHeading', () => {
   })
 })
 
-describe('PHASES', () => {
-  it('記入例の 3 つの点呼と欄の順', () => {
-    expect(PHASES.map(p => [p.key, p.label, p.fields.map(f => FIELD_LABELS[f])])).toEqual([
-      ['pre', '乗務前点呼', [
-        '点呼日時', '点呼方法', 'アルコール検知器の使用の有無', '酒気帯びの有無', '疾病・疲労等の状況',
-        '睡眠の状況', '日常点検の状況', '指示事項', 'その他必要な事項', '点呼執行者',
-      ]],
-      ['mid', '乗務途中点呼 (中間点呼)', [
-        '点呼日時', '点呼方法', 'アルコール検知器の使用の有無', '酒気帯びの有無', '疾病・疲労等の状況',
-        '睡眠の状況', '指示事項', 'その他必要な事項', '点呼執行者',
-      ]],
-      ['post', '乗務後点呼', [
-        '点呼日時', '点呼方法', 'アルコール検知器の使用の有無', '酒気帯びの有無', '自動車・道路及び運行の状況',
-        '交替運転者に対する通知', '指示事項', 'その他必要な事項', '点呼執行者',
-      ]],
+
+describe('BOOK_PHASES / COLUMN_HEADING_LINES / DETECTOR_NOTE', () => {
+  it('様式の 3 つの点呼と列の順', () => {
+    expect(BOOK_PHASES.map(p => [p.key, p.label, p.columns])).toEqual([
+      ['pre', '乗務前始業点呼', ['time', 'location', 'method', 'license', 'certificate', 'alcohol', 'checks', 'manager']],
+      ['mid', '中間電話 (乗務途中) 点呼', ['time', 'location', 'alcohol', 'checks', 'manager']],
+      ['post', '乗務後終業点呼', ['time', 'location', 'method', 'alcohol', 'checks', 'manager']],
+    ])
+  })
+
+  it('大見出しの下の箇条書き', () => {
+    expect(BOOK_PHASES.map(p => p.notes)).toEqual([
+      ['日常点検 (異常の有無・備品等)', '健康状態 (疾病・疲労・睡眠不足等)', 'チャート紙・服装'],
+      ['健康状態 (疾病・疲労等・睡眠不足等)', '積載品・車輌・道路・天候等の状況'],
+      ['健康状態 (疾病・疲労)', '車輌・道路及び運行の状況・その他異常の有無', '交代運転者に対する通告'],
+    ])
+  })
+
+  it('列の見出しは語の切れ目で改行した行の並び', () => {
+    expect(Object.fromEntries(Object.entries(COLUMN_HEADING_LINES).map(([k, v]) => [k, v.join('')]))).toEqual({
+      time: '点呼時刻',
+      location: '場所',
+      method: '対面①電話②遠隔③',
+      license: '免許証',
+      certificate: '車検証',
+      alcohol: 'アルコール',
+      detector: '検知器使用',
+      drunk: '酒気帯び',
+      checks: '確認事項',
+      manager: '点呼者',
+    })
+  })
+
+  it('左端の 3 列の上の注意書き', () => {
+    expect(DETECTOR_NOTE.join('')).toBe('検知器の記入は、対面での始業前点呼時に携帯用検知器の動作確認結果を記録する電話点呼の場合は携帯用検知器を使用したかの確認を行なう。')
+  })
+})
+
+describe('phaseSpan', () => {
+  it('アルコールは 2 列ぶん', () => {
+    expect(BOOK_PHASES.map(phaseSpan)).toEqual([9, 6, 7])
+  })
+})
+
+describe('methodNumber / methodChoices', () => {
+  it('対面 1 / 電話 2 / 遠隔 3', () => {
+    expect(methodNumber('通常点呼')).toBe('1')
+    expect(methodNumber('対面点呼')).toBe('1')
+    expect(methodNumber('電話点呼')).toBe('2')
+    expect(methodNumber('IT点呼')).toBe('3')
+    expect(methodNumber('遠隔点呼')).toBe('3')
+  })
+
+  it('知らない値・無しは丸なし', () => {
+    expect(methodNumber('その他')).toBeNull()
+    expect(methodNumber(null)).toBeNull()
+    expect(methodChoices('不明')).toEqual(BLANK.method)
+  })
+
+  it('「1・2・3」を並べ、該当だけ丸', () => {
+    expect(methodChoices('電話点呼')).toEqual([
+      { label: '1', circled: false },
+      { label: '2', circled: true },
+      { label: '3', circled: false },
     ])
   })
 })
 
-describe('FIELD_HEADING_LINES', () => {
-  it('見出しは語の切れ目で 2 行に分け、つなげると欄の名前になる', () => {
-    for (const [field, label] of Object.entries(FIELD_LABELS)) {
-      const lines = FIELD_HEADING_LINES[field as keyof typeof FIELD_LABELS]
-      expect(lines).toHaveLength(2)
-      expect(lines.join('')).toBe(label)
-    }
-    expect(FIELD_HEADING_LINES.time).toEqual(['点呼', '日時'])
-    expect(FIELD_HEADING_LINES.detector).toEqual(['アルコール検知器の', '使用の有無'])
+describe('detectorChoices', () => {
+  it('検知器の結果があれば「有」を丸、無ければ丸なし', () => {
+    expect(circled(detectorChoices('normal'))).toEqual(['有'])
+    expect(circled(detectorChoices('error'))).toEqual(['有'])
+    expect(detectorChoices(null)).toEqual(BLANK.detector)
+  })
+})
+
+describe('drunkChoices / drunkNote', () => {
+  it('正常 (normal で値 0・値なし / pass) は「無」を丸、添える文字なし', () => {
+    expect(circled(drunkChoices('normal', 0))).toEqual(['無'])
+    expect(circled(drunkChoices('normal', null))).toEqual(['無'])
+    expect(circled(drunkChoices('pass', 0))).toEqual(['無'])
+    expect(drunkNote('normal', 0)).toBe('')
+    expect(drunkNote('pass', null)).toBe('')
+  })
+
+  it('検知 (normal で値 > 0)・fail・over は「有」を丸、値を添える (値が無ければ添えない)', () => {
+    expect(circled(drunkChoices('normal', 0.05))).toEqual(['有'])
+    expect(circled(drunkChoices('fail', 0.2))).toEqual(['有'])
+    expect(circled(drunkChoices('over', null))).toEqual(['有'])
+    expect(drunkNote('normal', 0.05)).toBe('0.05')
+    expect(drunkNote('over', 0.3)).toBe('0.30')
+    expect(drunkNote('over', null)).toBe('')
+  })
+
+  it('測定エラー・知らない結果は丸なしで文字を添える。結果が無ければ丸なし・空', () => {
+    expect(drunkChoices('error', null)).toEqual(BLANK.drunk)
+    expect(drunkNote('error', null)).toBe('測定エラー')
+    expect(drunkChoices('unknown_x', null)).toEqual(BLANK.drunk)
+    expect(drunkNote('unknown_x', null)).toBe('unknown_x')
+    expect(drunkChoices(null, null)).toEqual(BLANK.drunk)
+    expect(drunkNote(null, null)).toBe('')
   })
 })
 
@@ -289,106 +372,79 @@ describe('formatDrunk', () => {
   })
 })
 
-describe('formatHealth', () => {
-  it('疾病・疲労のどちらかが true なら「有」', () => {
-    expect(formatHealth({ illness: true, fatigue: null, sleep_deprivation: null })).toBe('有')
-    expect(formatHealth({ illness: false, fatigue: true, sleep_deprivation: null })).toBe('有')
+describe('formatChecks', () => {
+  it('問題が無ければ「良」', () => {
+    expect(formatChecks(tenko({ instruction: null }))).toBe('良')
+    expect(formatChecks(tenko({ instruction: null, self_declaration: { illness: null, fatigue: null, sleep_deprivation: null }, daily_inspection: null }))).toBe('良')
   })
 
-  it('両方 false なら「無」', () => {
-    expect(formatHealth({ illness: false, fatigue: false, sleep_deprivation: null })).toBe('無')
+  it('疾病/疲労・睡眠不足・点検否を短く', () => {
+    expect(formatChecks(tenko({
+      instruction: null,
+      self_declaration: { illness: true, fatigue: false, sleep_deprivation: true },
+      daily_inspection: 'ng',
+    }))).toBe('疾病・疲労・睡眠不足・点検否')
+    expect(formatChecks(tenko({ instruction: null, self_declaration: { illness: false, fatigue: true, sleep_deprivation: false } }))).toBe('疾病・疲労')
   })
 
-  it('分からなければ「—」', () => {
-    expect(formatHealth({ illness: null, fatigue: null, sleep_deprivation: null })).toBe(EMPTY)
-    expect(formatHealth({ illness: false, fatigue: null, sleep_deprivation: null })).toBe(EMPTY)
+  it('乗務後の報告 (車輌・道路 / 交代運転者) があれば出す', () => {
+    expect(formatChecks(tenko({
+      instruction: null,
+      report_vehicle_road_status: '渋滞',
+      report_driver_alternation: '引継ぎ済',
+    }))).toBe('渋滞・引継ぎ済')
   })
-})
 
-describe('formatSleep', () => {
-  it('不足 / 良 / —', () => {
-    expect(formatSleep({ illness: null, fatigue: null, sleep_deprivation: true })).toBe('不足')
-    expect(formatSleep({ illness: null, fatigue: null, sleep_deprivation: false })).toBe('良')
-    expect(formatSleep({ illness: null, fatigue: null, sleep_deprivation: null })).toBe(EMPTY)
-  })
-})
-
-describe('formatInspection', () => {
-  it('ok は「良」、ng は「否」、null は「—」', () => {
-    expect(formatInspection('ok')).toBe('良')
-    expect(formatInspection('ng')).toBe('否')
-    expect(formatInspection(null)).toBe(EMPTY)
+  it('指示事項は末尾に', () => {
+    expect(formatChecks(tenko())).toBe('良 (指示: 安全運転)')
+    expect(formatChecks(tenko({ daily_inspection: 'ng' }))).toBe('点検否 (指示: 安全運転)')
   })
 })
 
-describe('formatOther', () => {
-  it('体温と血圧', () => {
-    expect(formatOther({ temperature: 36.5, systolic: 120, diastolic: 80 })).toBe('体温 36.5 / 血圧 120/80')
+describe('formatBookTime', () => {
+  it('JST の「H:MM」(時の先頭の 0 は落とす)', () => {
+    expect(formatBookTime('2026-12-06T22:05:00Z', DATE)).toBe('7:05')
+    expect(formatBookTime('2026-12-07T03:00:00Z', DATE)).toBe('12:00')
+    expect(formatBookTime('2026-12-06T15:00:00Z', DATE)).toBe('0:00')
   })
 
-  it('片方だけ', () => {
-    expect(formatOther({ temperature: 36, systolic: null, diastolic: null })).toBe('体温 36.0')
-    expect(formatOther({ temperature: null, systolic: 130, diastolic: 85 })).toBe('血圧 130/85')
+  it('日が違えば「12/08 3:10」', () => {
+    expect(formatBookTime('2026-12-07T18:10:00Z', DATE)).toBe('12/08 3:10')
+    expect(formatBookTime('2026-12-07T23:10:00Z', DATE)).toBe('12/08 8:10')
   })
 
-  it('血圧が片方しか無ければ出さない。何も無ければ「—」', () => {
-    expect(formatOther({ temperature: null, systolic: 120, diastolic: null })).toBe(EMPTY)
-  })
-})
-
-describe('formatReport', () => {
-  it('報告なしなら「異常なし」', () => {
-    expect(formatReport('パンク', true)).toBe('異常なし')
-  })
-
-  it('報告があればそのまま、空なら「—」', () => {
-    expect(formatReport('積雪で渋滞', false)).toBe('積雪で渋滞')
-    expect(formatReport('', null)).toBe(EMPTY)
-    expect(formatReport(null, null)).toBe(EMPTY)
+  it('読めなければ文字列のまま', () => {
+    expect(formatBookTime('x', DATE)).toBe('x')
   })
 })
 
-describe('toKirokuCell', () => {
-  it('点呼 1 件を記録簿の欄に', () => {
-    expect(toKirokuCell(tenko({
-      report_vehicle_road_status: '積雪で渋滞',
-      report_driver_alternation: '交替なし',
-    }), DATE)).toEqual({
-      time: '07:05',
-      method: '対面点呼',
-      detector: '有',
-      drunk: '無',
-      health: '無',
-      sleep: '良',
-      inspection: '良',
-      vehicleRoad: '積雪で渋滞',
-      alternation: '交替なし',
-      instruction: '安全運転',
-      other: '体温 36.5 / 血圧 120/80',
-      manager: '管理者A',
-    })
+describe('toBookCell / cellText', () => {
+  it('点呼 1 件を様式の欄に', () => {
+    const c = toBookCell(tenko({ location: '本社', alcohol_result: 'over', alcohol_value: 0.3, tenko_method: 'IT点呼' }), DATE)
+    expect(c.time).toBe('7:05')
+    expect(c.location).toBe('本社')
+    expect(circled(c.method)).toEqual(['3'])
+    expect(circled(c.detector)).toEqual(['有'])
+    expect(circled(c.drunk)).toEqual(['有'])
+    expect(c.drunkNote).toBe('0.30')
+    expect(c.checks).toBe('良 (指示: 安全運転)')
+    expect(c.manager).toBe('管理者A')
   })
 
-  it('検知器の結果が無ければ使用「無」。方法・指示・執行者が空なら「—」', () => {
-    expect(toKirokuCell(tenko({
-      alcohol_result: null,
-      tenko_method: '',
-      instruction: '',
-      manager_name: null,
-      report_no_report: true,
-    }), DATE)).toMatchObject({
-      detector: '無',
-      drunk: EMPTY,
-      method: EMPTY,
-      instruction: EMPTY,
-      manager: EMPTY,
-      vehicleRoad: '異常なし',
-      alternation: '異常なし',
-    })
+  it('場所・点呼者が無ければ空', () => {
+    const c = toBookCell(tenko({ location: null, manager_name: null }), DATE)
+    expect([c.location, c.manager]).toEqual(['', ''])
   })
 
-  it('点呼が無ければ全部「—」', () => {
-    expect(toKirokuCell(null, DATE)).toEqual(BLANK)
+  it('点呼が無ければ空欄 (選択肢は丸なしで並べる)', () => {
+    expect(toBookCell(null, DATE)).toEqual(BLANK)
+  })
+
+  it('文字の列だけ中身を返し、丸の列・手書きの列は空', () => {
+    const c = toBookCell(tenko({ location: '本社' }), DATE)
+    expect(BOOK_PHASES[0]!.columns.map(col => cellText(c, col))).toEqual([
+      '7:05', '本社', '', '', '', '', '良 (指示: 安全運転)', '管理者A',
+    ])
   })
 })
 
@@ -472,70 +528,100 @@ describe('reasonLabel / unplacedNotice', () => {
   })
 })
 
-describe('vehicleKirokuRows', () => {
-  it('運行の無い車両は運転者名を「—」にして車両だけの 1 行 (点呼は全部「—」)', () => {
-    expect(vehicleKirokuRows(vehicle(), DATE)).toEqual([
-      { key: '0101', driver: EMPTY, vehicle: '札幌 100 あ 1234', pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '' },
-    ])
+describe('midTenkos', () => {
+  it('乗務前・乗務後に入らなかった点呼のうち電話点呼だけ (時刻順のまま)', () => {
+    const a = tenko({ recorded_at: '2026-12-07T01:00:00Z', tenko_method: '電話点呼' })
+    const b = tenko({ recorded_at: '2026-12-07T02:00:00Z' })
+    const c = tenko({ recorded_at: '2026-12-07T03:00:00Z', tenko_method: '電話点呼' })
+    expect(midTenkos(row({ others: [a, b, c] }))).toEqual([a, c])
   })
 
-  it('中間点呼は others を 1 件ずつ縦に並べ、件数を印に (others があれば normal は使わない)', () => {
-    const rows = vehicleKirokuRows(vehicle({
-      crews: [crew({
-        normal: tenko({ recorded_at: '2026-12-07T09:00:00Z' }),
-        others: [tenko({ recorded_at: '2026-12-06T20:01:00Z' }), tenko({ recorded_at: '2026-12-07T04:56:00Z' })],
-      })],
-    }), DATE)
-    expect(rows[0]!.othersLabel).toBe('他 2 件')
-    expect(rows[0]!.mid.map(c => c.time)).toEqual(['05:01', '13:56'])
-  })
-
-  it('乗務員が 2 人なら乗務員ごとに行 (車両名は各行に)', () => {
-    const rows = vehicleKirokuRows(vehicle({
-      operated: true,
-      crews: [
-        crew({ employee_id: 'e1', name: '山田', pre: tenko() }),
-        crew({ employee_id: 'e2', name: '鈴木', normal: tenko({ recorded_at: '2026-12-07T03:00:00Z' }) }),
-      ],
-    }), DATE)
-    expect(rows.map(r => [r.key, r.driver, r.vehicle])).toEqual([
-      ['0101/e1', '山田', '札幌 100 あ 1234'],
-      ['0101/e2', '鈴木', '札幌 100 あ 1234'],
-    ])
-    expect(rows[0]!.pre[0]!.time).toBe('07:05')
-    expect(rows[0]!.mid).toEqual([BLANK])
-    expect(rows[0]!.othersLabel).toBe('')
-    expect(rows[1]!.mid.map(c => c.time)).toEqual(['12:00'])
-    expect(rows[1]!.othersLabel).toBe('他 1 件')
-    expect(rows[1]!.post).toEqual([BLANK])
+  it('others が無い版は normal が電話点呼なら入れる', () => {
+    const n = tenko({ tenko_method: '電話点呼' })
+    expect(midTenkos(row({ normal: n }))).toEqual([n])
+    expect(midTenkos(row({ normal: tenko() }))).toEqual([])
   })
 })
 
-describe('buildKirokuView', () => {
-  it('営業所ごとの表・所属未確定・注意', () => {
-    const view = buildKirokuView(book({
+describe('vehicleBookRows', () => {
+  it('運行の無い車両は乗務員を空にした車両だけの 1 行 (点呼の欄は全部空欄)', () => {
+    expect(vehicleBookRows(vehicle(), DATE)).toEqual([
+      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '' },
+    ])
+  })
+
+  it('中間は電話点呼だけを 1 件ずつ縦に並べ、表に出ない点呼の件数を印に', () => {
+    const rows = vehicleBookRows(vehicle({
+      crews: [crew({
+        normal: tenko({ recorded_at: '2026-12-07T09:00:00Z', tenko_method: '電話点呼' }),
+        others: [
+          tenko({ recorded_at: '2026-12-06T20:01:00Z', tenko_method: '電話点呼' }),
+          tenko({ recorded_at: '2026-12-07T02:00:00Z' }),
+          tenko({ recorded_at: '2026-12-07T04:56:00Z', tenko_method: '電話点呼' }),
+        ],
+      })],
+    }), DATE)
+    expect(rows[0]!.mid.map(c => c.time)).toEqual(['5:01', '13:56'])
+    expect(rows[0]!.othersLabel).toBe('他 1 件')
+  })
+
+  it('電話点呼が無ければ中間は空欄 1 件、残りは全部「他 N 件」に', () => {
+    const rows = vehicleBookRows(vehicle({ crews: [crew({ others: [tenko(), tenko({ recorded_at: '2026-12-07T02:00:00Z' })] })] }), DATE)
+    expect(rows[0]!.mid).toEqual([BLANK])
+    expect(rows[0]!.othersLabel).toBe('他 2 件')
+  })
+
+  it('乗務員が 2 人なら乗務員ごとに行 (車番は各行に)。運行状況は「発地→着地」', () => {
+    const rows = vehicleBookRows(vehicle({
+      operated: true,
+      crews: [
+        crew({ employee_id: 'e1', name: '山田', pre: tenko(), trips: [{ customer_name: '得意先', origin: '札幌', dest: '旭川' }] }),
+        crew({ employee_id: 'e2', name: '鈴木', post: tenko({ recorded_at: '2026-12-07T10:00:00Z' }) }),
+      ],
+    }), DATE)
+    expect(rows.map(r => [r.key, r.vehicle, r.crew, r.trips])).toEqual([
+      ['0101/e1', '札幌 100 あ 1234', '山田', ['札幌→旭川']],
+      ['0101/e2', '札幌 100 あ 1234', '鈴木', []],
+    ])
+    expect(rows[0]!.pre[0]!.time).toBe('7:05')
+    expect(rows[0]!.post).toEqual([BLANK])
+    expect(rows[1]!.pre).toEqual([BLANK])
+    expect(rows[1]!.post[0]!.time).toBe('19:00')
+  })
+})
+
+describe('buildBookView', () => {
+  it('営業所ごとの表 (会社名・営業所名)・所属未確定・注意', () => {
+    const view = buildBookView(book({
       offices: [{
         office_id: 'o1',
         office_name: '本社',
         company_name: '大石運輸倉庫',
         vehicles: [vehicle({ crews: [crew({ post: tenko() })] }), vehicle({ vehicle_cd: '0102', vehicle_name: '札幌 100 あ 5678' })],
+      }, {
+        office_id: 'o2',
+        office_name: '北九州営業所',
+        company_name: null,
+        vehicles: [],
       }],
       unassigned: [
         { row: row({ employee_id: 'e9', name: '佐藤', pre: tenko() }), ichiban_dept: null, dtako_office: null, reason: 'no_vehicle' },
       ],
       unplaced_vehicle_count: 2,
     }), DATE)
-    expect(view.offices.map(o => [o.key, o.heading, o.rows.map(r => r.key)])).toEqual([
-      ['o1', '大石運輸倉庫 本社', ['0101/e1', '0102']],
+    expect(view.offices.map(o => [o.key, o.heading, o.companyName, o.officeName, o.rows.map(r => r.key)])).toEqual([
+      ['o1', '大石運輸倉庫 本社', '大石運輸倉庫', '本社', ['0101/e1', '0102']],
+      ['o2', '北九州営業所', '', '北九州営業所', []],
     ])
     expect(view.offices[0]!.rows[0]!.post[0]!.manager).toBe('管理者A')
     expect(view.offices[0]!.tenkos.map(t => [t.kind, t.crew, t.vehicle])).toEqual([['乗務後', '山田', '札幌 100 あ 1234']])
     expect(view.unassignedTenkos.map(t => [t.kind, t.crew, t.vehicle])).toEqual([['乗務前', '佐藤', EMPTY]])
     expect(view.unassigned).toEqual([{
       key: 'e9',
-      driver: '佐藤',
-      vehicle: EMPTY,
-      pre: [toKirokuCell(tenko(), DATE)],
+      vehicle: '',
+      crew: '佐藤',
+      trips: [],
+      pre: [toBookCell(tenko(), DATE)],
       mid: [BLANK],
       post: [BLANK],
       othersLabel: '',
@@ -545,6 +631,6 @@ describe('buildKirokuView', () => {
   })
 
   it('空の日', () => {
-    expect(buildKirokuView(book(), DATE)).toEqual({ offices: [], unassigned: [], unassignedTenkos: [], unplacedNotice: null })
+    expect(buildBookView(book(), DATE)).toEqual({ offices: [], unassigned: [], unassignedTenkos: [], unplacedNotice: null })
   })
 })
