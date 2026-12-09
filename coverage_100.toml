@@ -19,3 +19,7 @@ branches = true
 [[files]]
 path = "app/utils/office-sources.ts"
 branches = true
+
+[[files]]
+path = "app/utils/operations-table.ts"
+branches = true
