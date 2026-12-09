@@ -5,6 +5,7 @@ import {
   PHASES,
   REASON_LABELS,
   buildKirokuView,
+  collectTenkos,
   formatDrunk,
   formatDtakoWallClock,
   formatHealth,
@@ -14,8 +15,10 @@ import {
   formatSleep,
   formatTenkoTime,
   formatTrips,
-  midTenkos,
   officeHeading,
+  otherTenkos,
+  printDateLabel,
+  othersLabel,
   reasonLabel,
   shiftDate,
   toKirokuCell,
@@ -110,6 +113,16 @@ describe('shiftDate', () => {
 
   it('日付の形でなければ投げる', () => {
     expect(() => shiftDate('2026/12/07', 1)).toThrow('日付の形が違います')
+  })
+})
+
+describe('printDateLabel', () => {
+  it('「2026年12月7日」の形に', () => {
+    expect(printDateLabel('2026-12-07')).toBe('2026年12月7日')
+  })
+
+  it('形が違えばそのまま', () => {
+    expect(printDateLabel('')).toBe('')
   })
 })
 
@@ -366,20 +379,66 @@ describe('toKirokuCell', () => {
   })
 })
 
-describe('midTenkos', () => {
+describe('otherTenkos', () => {
   it('others があれば others を全部 (空でも others を使う)', () => {
     const a = tenko({ recorded_at: '2026-12-06T20:01:00Z' })
-    expect(midTenkos(row({ normal: tenko(), others: [a] }))).toEqual([a])
-    expect(midTenkos(row({ normal: tenko(), others: [] }))).toEqual([])
+    expect(otherTenkos(row({ normal: tenko(), others: [a] }))).toEqual([a])
+    expect(otherTenkos(row({ normal: tenko(), others: [] }))).toEqual([])
   })
 
   it('others が無ければ normal の 1 件', () => {
     const n = tenko()
-    expect(midTenkos(row({ normal: n }))).toEqual([n])
+    expect(otherTenkos(row({ normal: n }))).toEqual([n])
   })
 
   it('どちらも無ければ空', () => {
-    expect(midTenkos(row())).toEqual([])
+    expect(otherTenkos(row())).toEqual([])
+  })
+})
+
+describe('othersLabel', () => {
+  it('0 件なら空、あれば「他 N 件」', () => {
+    expect(othersLabel(0)).toBe('')
+    expect(othersLabel(3)).toBe('他 3 件')
+  })
+})
+
+describe('collectTenkos', () => {
+  it('乗務前・乗務後・その他を全部、時刻順に (どこに入ったかを付ける)', () => {
+    const items = collectTenkos([{
+      vehicle: '札幌 100 あ 1234',
+      row: row({
+        pre: tenko({ recorded_at: '2026-12-06T20:01:00Z' }),
+        post: tenko({ recorded_at: '2026-12-07T10:00:00Z', alcohol_result: 'over', alcohol_value: 0.3, manager_name: null, tenko_method: '' }),
+        others: [tenko({ recorded_at: '2026-12-07T04:56:00Z' })],
+      }),
+    }], DATE)
+    expect(items).toEqual([
+      { key: 'e1/2026-12-06T20:01:00Z', time: '05:01', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務前', method: '対面点呼', drunk: '無', manager: '管理者A' },
+      { key: 'e1/2026-12-07T04:56:00Z', time: '13:56', crew: '山田', vehicle: '札幌 100 あ 1234', kind: 'その他', method: '対面点呼', drunk: '無', manager: '管理者A' },
+      { key: 'e1/2026-12-07T10:00:00Z', time: '19:00', crew: '山田', vehicle: '札幌 100 あ 1234', kind: '乗務後', method: EMPTY, drunk: '有 (0.30)', manager: EMPTY },
+    ])
+  })
+
+  it('others が無ければ normal を「その他」に', () => {
+    const items = collectTenkos([{ vehicle: '', row: row({ normal: tenko() }) }], DATE)
+    expect(items.map(i => [i.kind, i.vehicle])).toEqual([['その他', EMPTY]])
+  })
+
+  it('同じ乗務員が 2 台に乗っても同じ点呼は 1 件 (車両はつなぐ)。別の乗務員は別に数える', () => {
+    const shared = row({ pre: tenko() })
+    const items = collectTenkos([
+      { vehicle: 'A 号', row: shared },
+      { vehicle: 'B 号', row: shared },
+      { vehicle: 'B 号', row: shared },
+      { vehicle: '', row: shared },
+      { vehicle: 'A 号', row: row({ employee_id: 'e2', name: '鈴木', pre: tenko() }) },
+    ], DATE)
+    expect(items.map(i => [i.crew, i.vehicle])).toEqual([['山田', 'A 号 / B 号'], ['鈴木', 'A 号']])
+  })
+
+  it('点呼が無ければ空', () => {
+    expect(collectTenkos([{ vehicle: 'A 号', row: row() }], DATE)).toEqual([])
   })
 })
 
@@ -403,17 +462,18 @@ describe('reasonLabel / unplacedNotice', () => {
 describe('vehicleKirokuRows', () => {
   it('運行の無い車両は乗務員名を空にして車両だけの 1 行 (点呼は全部「—」)', () => {
     expect(vehicleKirokuRows(vehicle(), DATE)).toEqual([
-      { key: '0101', driver: '', vehicle: '札幌 100 あ 1234', pre: [BLANK], mid: [BLANK], post: [BLANK] },
+      { key: '0101', driver: '', vehicle: '札幌 100 あ 1234', pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '' },
     ])
   })
 
-  it('中間点呼は others を時刻順に 1 件ずつ並べる (normal は使わない)', () => {
+  it('中間点呼は others を 1 件ずつ縦に並べ、件数を印に (others があれば normal は使わない)', () => {
     const rows = vehicleKirokuRows(vehicle({
       crews: [crew({
         normal: tenko({ recorded_at: '2026-12-07T09:00:00Z' }),
         others: [tenko({ recorded_at: '2026-12-06T20:01:00Z' }), tenko({ recorded_at: '2026-12-07T04:56:00Z' })],
       })],
     }), DATE)
+    expect(rows[0]!.othersLabel).toBe('他 2 件')
     expect(rows[0]!.mid.map(c => c.time)).toEqual(['05:01', '13:56'])
   })
 
@@ -431,7 +491,9 @@ describe('vehicleKirokuRows', () => {
     ])
     expect(rows[0]!.pre[0]!.time).toBe('07:05')
     expect(rows[0]!.mid).toEqual([BLANK])
+    expect(rows[0]!.othersLabel).toBe('')
     expect(rows[1]!.mid.map(c => c.time)).toEqual(['12:00'])
+    expect(rows[1]!.othersLabel).toBe('他 1 件')
     expect(rows[1]!.post).toEqual([BLANK])
   })
 })
@@ -454,6 +516,8 @@ describe('buildKirokuView', () => {
       ['o1', '大石運輸倉庫 本社', ['0101/e1', '0102']],
     ])
     expect(view.offices[0]!.rows[0]!.post[0]!.manager).toBe('管理者A')
+    expect(view.offices[0]!.tenkos.map(t => [t.kind, t.crew, t.vehicle])).toEqual([['乗務後', '山田', '札幌 100 あ 1234']])
+    expect(view.unassignedTenkos.map(t => [t.kind, t.crew, t.vehicle])).toEqual([['乗務前', '佐藤', EMPTY]])
     expect(view.unassigned).toEqual([{
       key: 'e9',
       driver: '佐藤',
@@ -461,12 +525,13 @@ describe('buildKirokuView', () => {
       pre: [toKirokuCell(tenko(), DATE)],
       mid: [BLANK],
       post: [BLANK],
+      othersLabel: '',
       reason: 'デジタコの運行なし',
     }])
     expect(view.unplacedNotice).toBe('営業所が決まらない車両が 2 台あります (営業所の対応表を登録してください)')
   })
 
   it('空の日', () => {
-    expect(buildKirokuView(book(), DATE)).toEqual({ offices: [], unassigned: [], unplacedNotice: null })
+    expect(buildKirokuView(book(), DATE)).toEqual({ offices: [], unassigned: [], unassignedTenkos: [], unplacedNotice: null })
   })
 })

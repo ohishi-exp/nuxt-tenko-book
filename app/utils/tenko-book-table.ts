@@ -140,6 +140,13 @@ export function shiftDate(date: string, days: number): string {
   return toDateString(parseDate(date) + days * DAY_MS)
 }
 
+/** 印刷の見出しの日付 (「2026年12月7日」。形が違えばそのまま) */
+export function printDateLabel(date: string): string {
+  const m = DATE_RE.exec(date)
+  if (!m) return date
+  return `${m[1]}年${Number(m[2])}月${Number(m[3])}日`
+}
+
 /** now の JST での前日 (YYYY-MM-DD)。画面の既定 */
 export function yesterdayJst(now: Date): string {
   const today = toDateString(now.getTime() + JST_OFFSET_MS)
@@ -238,7 +245,8 @@ export interface Phase {
 
 /**
  * 記入例の 3 つの点呼と、その欄 (記入例の順)。
- * 乗務途中点呼 (中間点呼) には `others` を全部 (無ければ区別なしの点呼 `normal`) 入れる (`midTenkos`)
+ * 乗務途中点呼 (中間点呼) には乗務前・乗務後に入らなかった点呼 (`otherTenkos`) を全部入れる。
+ * 全部の点呼は別に点呼一覧 (`collectTenkos`) でも見せる
  */
 export const PHASES: Phase[] = [
   {
@@ -335,10 +343,10 @@ export function toKirokuCell(t: Tenko | null, date: string): KirokuCell {
 }
 
 /**
- * 中間点呼の欄に入れる点呼 (時刻順)。`others` があればそれを全部、
+ * 乗務前・乗務後に入らなかった点呼 (時刻順)。`others` があればそれを全部、
  * 無い版の worker なら区別なしの点呼 (`normal`) 1 件
  */
-export function midTenkos(row: Row): Tenko[] {
+export function otherTenkos(row: Row): Tenko[] {
   if (row.others) return row.others
   return row.normal ? [row.normal] : []
 }
@@ -350,10 +358,12 @@ export interface KirokuRow {
   driver: string
   /** 車両番号の段 (車両名。所属未確定は空) */
   vehicle: string
-  /** 欄ごとに 1 件ずつ縦に並べる (乗務前・乗務後は 1 件。点呼が無ければ「—」の 1 件) */
+  /** 欄ごとに 1 件ずつ縦に並べる (乗務前・乗務後は 1 件、中間点呼は 0 件以上。点呼が無ければ「—」の 1 件) */
   pre: KirokuCell[]
   mid: KirokuCell[]
   post: KirokuCell[]
+  /** その他の点呼の印 (「他 1 件」。無ければ空) */
+  othersLabel: string
 }
 
 export interface KirokuUnassignedRow extends KirokuRow {
@@ -364,11 +374,15 @@ export interface KirokuSection {
   key: string
   heading: string
   rows: KirokuRow[]
+  /** この営業所のその日の点呼の一覧 (モーダル) */
+  tenkos: TenkoListItem[]
 }
 
 export interface KirokuView {
   offices: KirokuSection[]
   unassigned: KirokuUnassignedRow[]
+  /** 所属未確定の点呼の一覧 */
+  unassignedTenkos: TenkoListItem[]
   /** 営業所が決まらない車両の注意 (無ければ null) */
   unplacedNotice: string | null
 }
@@ -389,19 +403,81 @@ export function unplacedNotice(count: number): string | null {
   return `営業所が決まらない車両が ${count} 台あります (営業所の対応表を登録してください)`
 }
 
+/** その他の点呼の印 (0 件なら空) */
+export function othersLabel(count: number): string {
+  return count ? `他 ${count} 件` : ''
+}
+
+/** 点呼一覧の 1 行 */
+export interface TenkoListItem {
+  key: string
+  /** 点呼日時 (JST) */
+  time: string
+  crew: string
+  /** 車両名 (同じ点呼が複数の車両の行に出ていれば「 / 」でつなぐ。無ければ「—」) */
+  vehicle: string
+  /** 点呼簿でどこに入ったか (乗務前 / 乗務後 / その他) */
+  kind: string
+  method: string
+  drunk: string
+  manager: string
+}
+
+/** 点呼一覧の材料 (乗務員の行と、その行の車両名。所属未確定は空) */
+export interface TenkoSource {
+  row: Row
+  vehicle: string
+}
+
+/**
+ * 行の点呼 (乗務前・乗務後・その他) を全部集めて時刻順の一覧に。
+ * 同じ乗務員が複数の車両に乗ると同じ点呼が各行に入るので、乗務員と点呼日時で 1 件にまとめる
+ */
+export function collectTenkos(sources: TenkoSource[], date: string): TenkoListItem[] {
+  const found = new Map<string, { tenko: Tenko, row: Row, kind: string, vehicles: string[] }>()
+  for (const { row, vehicle } of sources) {
+    const entries: [string, Tenko | null][] = [
+      ['乗務前', row.pre],
+      ['乗務後', row.post],
+      ...otherTenkos(row).map((t): [string, Tenko] => ['その他', t]),
+    ]
+    for (const [kind, tenko] of entries) {
+      if (!tenko) continue
+      const key = `${row.employee_id}/${tenko.recorded_at}`
+      const seen = found.get(key)
+      if (!seen) found.set(key, { tenko, row, kind, vehicles: vehicle ? [vehicle] : [] })
+      else if (vehicle && !seen.vehicles.includes(vehicle)) seen.vehicles.push(vehicle)
+    }
+  }
+  return [...found.entries()]
+    .sort(([, a], [, b]) => Date.parse(a.tenko.recorded_at) - Date.parse(b.tenko.recorded_at))
+    .map(([key, { tenko, row, kind, vehicles }]) => ({
+      key,
+      time: formatTenkoTime(tenko.recorded_at, date),
+      crew: row.name,
+      vehicle: vehicles.length ? vehicles.join(' / ') : EMPTY,
+      kind,
+      method: tenko.tenko_method || EMPTY,
+      drunk: formatDrunk(tenko.alcohol_result, tenko.alcohol_value),
+      manager: tenko.manager_name || EMPTY,
+    }))
+}
+
 /** 複数件の点呼 → 欄 (無ければ「—」の 1 件) */
 function kirokuCells(tenkos: Tenko[], date: string): KirokuCell[] {
   return tenkos.length ? tenkos.map(t => toKirokuCell(t, date)) : [toKirokuCell(null, date)]
 }
 
 function kirokuRow(key: string, driver: string, vehicle: string, row: Row | null, date: string): KirokuRow {
+  const others = row ? otherTenkos(row) : []
   return {
     key,
     driver,
     vehicle,
     pre: [toKirokuCell(row?.pre ?? null, date)],
-    mid: kirokuCells(row ? midTenkos(row) : [], date),
+    mid: kirokuCells(others, date),
     post: [toKirokuCell(row?.post ?? null, date)],
+    othersLabel: othersLabel(others.length),
   }
 }
 
@@ -418,11 +494,13 @@ export function buildKirokuView(book: VehicleBook, date: string): KirokuView {
       key: o.office_id,
       heading: officeHeading(o.office_name, o.company_name),
       rows: o.vehicles.flatMap(v => vehicleKirokuRows(v, date)),
+      tenkos: collectTenkos(o.vehicles.flatMap(v => v.crews.map(row => ({ row, vehicle: v.vehicle_name }))), date),
     })),
     unassigned: book.unassigned.map(u => ({
       ...kirokuRow(u.row.employee_id, u.row.name, '', u.row, date),
       reason: reasonLabel(u.reason),
     })),
+    unassignedTenkos: collectTenkos(book.unassigned.map(u => ({ row: u.row, vehicle: '' })), date),
     unplacedNotice: unplacedNotice(book.unplaced_vehicle_count),
   }
 }

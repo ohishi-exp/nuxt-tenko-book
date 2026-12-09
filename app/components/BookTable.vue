@@ -7,6 +7,10 @@ const props = defineProps<{
   /** 所属未確定の表 (理由の列を足す) */
   unassigned?: boolean
 }>()
+const emit = defineEmits<{
+  /** 「他 N 件」が押された (点呼一覧を開く) */
+  others: []
+}>()
 
 function reasonOf(row: KirokuRow | KirokuUnassignedRow): string {
   return 'reason' in row ? row.reason : ''
@@ -18,8 +22,8 @@ const td = 'border border-(--ui-border) px-2 py-1 align-top whitespace-nowrap'
 </script>
 
 <template>
-  <div class="overflow-x-auto">
-    <table class="min-w-full border-collapse bg-(--ui-bg) text-sm">
+  <div class="print-table-wrap overflow-x-auto">
+    <table class="print-table min-w-full border-collapse bg-(--ui-bg) text-sm">
       <thead>
         <tr>
           <th rowspan="2" :class="[th, 'text-left whitespace-nowrap']">運転者名<br>(車両番号)</th>
@@ -35,7 +39,17 @@ const td = 'border border-(--ui-border) px-2 py-1 align-top whitespace-nowrap'
       <tbody>
         <tr v-for="row in rows" :key="row.key">
           <td :class="td">
-            <div>{{ row.driver }}</div>
+            <div class="flex items-baseline gap-2">
+              <span>{{ row.driver }}</span>
+              <button
+                v-if="row.othersLabel"
+                type="button"
+                class="text-xs text-(--ui-primary) underline print:hidden"
+                @click="emit('others')"
+              >
+                {{ row.othersLabel }}
+              </button>
+            </div>
             <div class="text-(--ui-text-muted)">{{ row.vehicle }}</div>
           </td>
           <td v-if="props.unassigned" :class="td">{{ reasonOf(row) }}</td>

@@ -1,2 +1,35 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
+
+/* 点呼記録簿の印刷 (A4 横、営業所ごとに改ページ、表は紙幅に収める) */
+@page {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  .print-section + .print-section {
+    break-before: page;
+  }
+
+  .print-table-wrap {
+    overflow: visible !important;
+  }
+
+  .print-table {
+    width: 100%;
+    min-width: 0 !important;
+    font-size: 6.5pt !important;
+    color: #000;
+    background: #fff !important;
+  }
+
+  .print-table th,
+  .print-table td {
+    border-color: #000 !important;
+    color: #000 !important;
+    white-space: normal !important;
+    min-width: 0 !important;
+    padding: 1px 2px !important;
+  }
+}
