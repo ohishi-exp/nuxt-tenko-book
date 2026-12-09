@@ -1,9 +1,13 @@
 import { describe, it, expect } from 'vitest'
 import {
   MAIL_ERROR_MESSAGES,
+  MAIL_SEND_CONFIRM,
   PREVIEW_FAILED,
   RECIPIENTS_LOAD_FAILED,
+  SEND_FAILED,
   mailPreviewErrorMessage,
+  mailSendErrorMessage,
+  mailSendResultMessage,
   mailRecipientErrorMessage,
   mailRecipientForm,
   memberCountLabel,
@@ -68,6 +72,32 @@ describe('mailPreviewErrorMessage', () => {
     expect(mailPreviewErrorMessage({ statusCode: 404 })).toBe('メールの見本はまだ使えません')
     expect(mailPreviewErrorMessage({ status: 500 })).toBe(PREVIEW_FAILED)
     expect(mailPreviewErrorMessage(null)).toBe(PREVIEW_FAILED)
+  })
+})
+
+describe('mailSendResultMessage', () => {
+  it('送れた人数。送れなかった人がいればそれも', () => {
+    expect(mailSendResultMessage({ sent: 3, failed: 0 })).toBe('3 人に送りました')
+    expect(mailSendResultMessage({ sent: 2, failed: 1 })).toBe('2 人に送りました。1 人に送れませんでした')
+  })
+})
+
+describe('mailSendErrorMessage', () => {
+  it('409 は宛先の画面へ、403・503・404 はそれぞれの文言', () => {
+    expect(mailSendErrorMessage({ status: 409, data: { error: 'no_recipients' } })).toEqual({ message: '宛先がありません。メールの宛先の画面で宛先にしてください', toRecipients: true })
+    expect(mailSendErrorMessage({ status: 403 })).toEqual({ message: '送る権限がありません', toRecipients: false })
+    expect(mailSendErrorMessage({ statusCode: 503 })).toEqual({ message: 'この環境では送れません', toRecipients: false })
+    expect(mailSendErrorMessage({ status: 404 })).toEqual({ message: 'まだ使えません', toRecipients: false })
+  })
+
+  it('それ以外は点呼簿の書き込みと同じ (400 は入力、ほかは送れない)', () => {
+    expect(mailSendErrorMessage({ status: 400 })).toEqual({ message: '入力が正しくありません', toRecipients: false })
+    expect(mailSendErrorMessage({ status: 500 })).toEqual({ message: SEND_FAILED, toRecipients: false })
+    expect(mailSendErrorMessage(null)).toEqual({ message: SEND_FAILED, toRecipients: false })
+  })
+
+  it('確認の文言', () => {
+    expect(MAIL_SEND_CONFIRM).toBe('この点呼簿を宛先 (メールの宛先の画面で宛先にした人) へ今すぐ送ります。よろしいですか？')
   })
 })
 

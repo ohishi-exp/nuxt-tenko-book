@@ -12,7 +12,7 @@ import type { OfficeSources, SourceKind } from './office-sources'
 import type { TenkoLinkBody, TenkoLinkHistory, TenkoLinksResponse } from './tenko-links'
 import type { BulkLocationBody, BulkLocationResult, LocationBody, LocationHistory, LocationsResponse } from './tenko-locations'
 import type { EntriesResponse, EntryBody, EntryHistory, EntrySlot } from './tenko-book-entries'
-import type { MailPreview, MailRecipient, MailRecipientBody, MailRecipientsResponse } from './mail-recipients'
+import type { MailPreview, MailRecipient, MailRecipientBody, MailRecipientsResponse, MailSendResult } from './mail-recipients'
 
 export const API_BASE = '/api/proxy/api'
 export const TENKO_BOOK_BASE = `${API_BASE}/tenko-book`
@@ -148,6 +148,10 @@ export function createTenkoBookApi(fetcher: Fetcher) {
     /** その日の点呼簿のメールの見本 (件名と HTML)。date は JST の YYYY-MM-DD */
     mailPreview(date: string): Promise<MailPreview> {
       return fetcher<MailPreview>(`${TENKO_BOOK_BASE}/mail-preview`, { query: { date } })
+    },
+    /** その日の点呼簿のメールを宛先 (グループ「点呼簿」) へ今すぐ送る。date は JST の YYYY-MM-DD */
+    mailSend(date: string): Promise<MailSendResult> {
+      return fetcher<MailSendResult>(`${TENKO_BOOK_BASE}/mail-send`, { method: 'POST', query: { date } })
     },
     /** 毎朝 7 時のメールの宛先 (メールのある宛先と、グループ「点呼簿」に入っているか) */
     mailRecipients(): Promise<MailRecipientsResponse> {
