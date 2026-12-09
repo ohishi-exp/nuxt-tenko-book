@@ -227,8 +227,39 @@ export function reasonLabel(reason: string): string {
   return REASON_LABELS[reason as Reason] ?? reason
 }
 
-/** 応答 → 画面 (営業所ごとの表 + 所属未確定の表 + 注意) */
-export function buildBookView(book: Book, date: string): BookView {
+/** 対応表の登録 1 件 (`GET /api/tenko-book/office-sources` の `sources`) */
+export interface OfficeSourceEntry {
+  source: string
+  code: string
+  office_id: string
+}
+
+/**
+ * 「対応表に未登録」を、どちら側が未登録かで分けた文言。
+ * 突き合わせられない (両方とも登録済み・所属が無い) ときは今の「対応表に未登録」のまま
+ */
+export function unmappedLabel(u: Unassigned, sources: OfficeSourceEntry[]): string {
+  const registered = new Set(sources.map(s => `${s.source}/${s.code}`))
+  const missing = (source: string, a: Affiliation | null) => a != null && !registered.has(`${source}/${a.code}`)
+  const ichiban = missing('ichiban_dept', u.ichiban_dept)
+  const dtako = missing('dtako_office', u.dtako_office)
+  if (ichiban && dtako) return '一番星の部門とデジタコの営業所が対応表に未登録'
+  if (ichiban) return '一番星の部門が対応表に未登録'
+  if (dtako) return 'デジタコの営業所が対応表に未登録'
+  return REASON_LABELS.unmapped
+}
+
+/** 所属未確定 1 件の理由の文言 (sources が無ければ未登録の側は分けない) */
+export function unassignedReason(u: Unassigned, sources: OfficeSourceEntry[] | null): string {
+  if (u.reason === 'unmapped' && sources) return unmappedLabel(u, sources)
+  return reasonLabel(u.reason)
+}
+
+/**
+ * 応答 → 画面 (営業所ごとの表 + 所属未確定の表 + 注意)。
+ * sources は対応表の登録 (取れなかったら null。そのときは「対応表に未登録」を分けない)
+ */
+export function buildBookView(book: Book, date: string, sources: OfficeSourceEntry[] | null = null): BookView {
   const offices = book.offices.map(o => ({
     key: o.office_id,
     heading: officeHeading(o.office_name, o.company_name),
@@ -238,7 +269,7 @@ export function buildBookView(book: Book, date: string): BookView {
     ...toBookRow(u.row, date),
     ichibanDept: u.ichiban_dept?.name || EMPTY,
     dtakoOffice: u.dtako_office?.name || EMPTY,
-    reason: reasonLabel(u.reason),
+    reason: unassignedReason(u, sources),
   }))
   const allRows = [...book.offices.flatMap(o => o.rows), ...book.unassigned.map(u => u.row)]
   const notices: string[] = []

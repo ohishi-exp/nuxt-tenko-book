@@ -4,6 +4,7 @@ import {
   buildSourceTables,
   describeSaveFailure,
   planSave,
+  unsetCountLabel,
   type OfficeSources,
 } from '~/utils/office-sources'
 
@@ -56,6 +57,18 @@ describe('buildSourceTables', () => {
 
   it('一番星に届かなければ ichibanOk は false', () => {
     expect(buildSourceTables(res({ ichiban_depts: [], ichiban_ok: false })).ichibanOk).toBe(false)
+  })
+})
+
+describe('unsetCountLabel', () => {
+  it('営業所を選んでいない行の数', () => {
+    expect(unsetCountLabel(buildSourceTables(res()).ichiban)).toBe('未登録 1 件')
+  })
+
+  it('0 件なら空', () => {
+    const t = buildSourceTables(res())
+    expect(unsetCountLabel(t.dtako)).toBe('')
+    expect(unsetCountLabel([])).toBe('')
   })
 })
 
