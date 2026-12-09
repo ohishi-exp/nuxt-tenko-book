@@ -15,6 +15,10 @@ import {
   entryCellName,
   entryField,
   entryHistoryItems,
+  mergeBodies,
+  mergeHistoryItems,
+  mergeTitle,
+  mergeUnkoNos,
   newAddedRowTarget,
   newMidTarget,
   noticeRowKey,
@@ -60,6 +64,7 @@ function bookRow(over: Partial<BookRow> = {}): BookRow {
     addedEntry: null,
     shift: null,
     tripsMark: '',
+    mergeActions: [],
     ...over,
   }
 }
@@ -268,5 +273,41 @@ describe('印刷の色付け', () => {
   it('既定は付けない。覚えた「1」だけ付ける', () => {
     expect(PRINT_MANUAL_COLOR_KEY).toBe('tenko-book:print-manual-color')
     expect([parsePrintManualColor(null), parsePrintManualColor('0'), parsePrintManualColor('1')]).toEqual([false, false, true])
+  })
+})
+
+describe('運行をまとめる / 分ける', () => {
+  const merge = { kind: 'prev' as const, label: '前の行とまとめる', unkoNos: ['U2'], merge: true }
+  const split = { kind: 'split' as const, label: '分ける', unkoNos: ['U2', 'U3'], merge: false }
+
+  it('見出しは「車番 乗務員 の運行状況 ※N」(乗務員が空なら詰める)', () => {
+    expect(mergeTitle(bookRow({ tripsMark: '※2' }))).toBe('3834 山田 の運行状況 ※2')
+    expect(mergeTitle(bookRow({ crew: '', tripsMark: '※1' }))).toBe('3834 の運行状況 ※1')
+  })
+
+  it('まとめるは merge:<運行NO> に {"text":"merge"}、分けるは 2 つ目以降の運行それぞれに null (理由は前後の空白を除く)', () => {
+    expect(mergeBodies(merge, DATE, ' 同じ運行 ', '管理者甲')).toEqual([
+      { work_date: DATE, row_key: 'merge:U2', slot: 'status', entry_key: '', content: { text: 'merge' }, reason: '同じ運行', previous_label: '分けている', changed_by_name: '管理者甲' },
+    ])
+    expect(mergeBodies(split, DATE, '', '管理者甲')).toEqual([
+      { work_date: DATE, row_key: 'merge:U2', slot: 'status', entry_key: '', content: null, reason: '', previous_label: 'まとめている', changed_by_name: '管理者甲' },
+      { work_date: DATE, row_key: 'merge:U3', slot: 'status', entry_key: '', content: null, reason: '', previous_label: 'まとめている', changed_by_name: '管理者甲' },
+    ])
+  })
+
+  it('履歴を見る運行は重ねない', () => {
+    expect(mergeUnkoNos([merge, split])).toEqual(['U2', 'U3'])
+    expect(mergeUnkoNos([])).toEqual([])
+  })
+
+  it('履歴は運行をまたいで新しい順。まとめた / 分けた、空の名前は「—」、未記入の理由は空', () => {
+    const h = (content: { text: string } | null, created_at: string, over = {}) => ({ content, reason: '理由', previous_label: '', changed_by_name: '管理者甲', created_at, ...over })
+    expect(mergeHistoryItems([
+      { unkoNo: 'U2', entries: [h({ text: 'merge' }, '2026-12-08T01:00:00Z')] },
+      { unkoNo: 'U3', entries: [h(null, '2026-12-08T02:00:00Z', { changed_by_name: '', reason: '（未記入）' })] },
+    ])).toEqual([
+      { key: 'U3/2026-12-08T02:00:00Z/0', changedAt: '12/08 11:00', changedBy: '—', unkoNo: 'U3', action: '分けた', reason: '' },
+      { key: 'U2/2026-12-08T01:00:00Z/1', changedAt: '12/08 10:00', changedBy: '管理者甲', unkoNo: 'U2', action: 'まとめた', reason: '理由' },
+    ])
   })
 })

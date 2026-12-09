@@ -11,14 +11,17 @@
 
 import {
   EMPTY,
+  MERGE_TEXT,
   formatTenkoTime,
   manualBookCell,
+  mergeRowKey,
   previousLabel,
   shownReason,
   vehicleNumber,
   type BookCell,
   type BookRow,
   type Choice,
+  type MergeAction,
 } from './tenko-book-table'
 
 /** 欄 (entry.rs `EntrySlot`) */
@@ -403,6 +406,63 @@ export function entryHistoryItems(entries: EntryHistory[]): EntryHistoryItem[] {
       changedBy: e.changed_by_name || EMPTY,
       previous: e.previous_label || EMPTY,
       content: contentLabel(e.content),
+      reason: shownReason(e.reason),
+    }))
+}
+
+/** 運行をまとめる / 分けるモーダルの見出し (「3829 花田 和夫 の運行状況 ※2」) */
+export function mergeTitle(row: BookRow): string {
+  return [vehicleNumber(row.vehicle), row.crew, `の運行状況 ${row.tripsMark}`].filter(Boolean).join(' ')
+}
+
+/** まとめる / 分けるの前の値 (まとめるときは今は分かれている、分けるときは今はまとめている) */
+function mergePreviousLabel(action: MergeAction): string {
+  return action.merge ? '分けている' : 'まとめている'
+}
+
+/**
+ * まとめる / 分けるの保存の body (運行 1 件ごとに 1 つ)。
+ * row_key `merge:<運行NO>`・slot `status`・entry_key 空、中身はまとめる `{"text":"merge"}` / 分ける `null`
+ */
+export function mergeBodies(action: MergeAction, date: string, reason: string, changedBy: string): EntryBody[] {
+  const content = action.merge ? { text: MERGE_TEXT } : null
+  return action.unkoNos.map(unkoNo => entryBody(
+    { rowKey: mergeRowKey(unkoNo), slot: 'status', entryKey: '', previousLabel: mergePreviousLabel(action), content: null },
+    date,
+    content,
+    reason,
+    changedBy,
+  ))
+}
+
+/** 履歴を見る運行 (選べることに出てくる運行NO を重ねずに) */
+export function mergeUnkoNos(actions: MergeAction[]): string[] {
+  return [...new Set(actions.flatMap(a => a.unkoNos))]
+}
+
+/** 運行をまとめる / 分ける履歴の 1 行 (画面の文言) */
+export interface MergeHistoryItem {
+  key: string
+  /** 変えた日時 (JST) */
+  changedAt: string
+  changedBy: string
+  unkoNo: string
+  /** 「まとめた」/「分けた」 */
+  action: string
+  reason: string
+}
+
+/** 運行ごとの履歴 → 新しい順の 1 本 */
+export function mergeHistoryItems(histories: { unkoNo: string, entries: EntryHistory[] }[]): MergeHistoryItem[] {
+  return histories
+    .flatMap(h => h.entries.map(e => ({ unkoNo: h.unkoNo, e })))
+    .sort((a, b) => Date.parse(b.e.created_at) - Date.parse(a.e.created_at))
+    .map(({ unkoNo, e }, i) => ({
+      key: `${unkoNo}/${e.created_at}/${i}`,
+      changedAt: formatTenkoTime(e.created_at, ''),
+      changedBy: e.changed_by_name || EMPTY,
+      unkoNo,
+      action: e.content ? 'まとめた' : '分けた',
       reason: shownReason(e.reason),
     }))
 }

@@ -54,7 +54,22 @@ const emit = defineEmits<{
   write: [row: BookRow | null, target: EntryTarget]
   /** 手書きの欄が押された (手書きの履歴と直す・消す)。伝達事項は row が null */
   entryHistory: [row: BookRow | null, target: EntryTarget]
+  /** 運行状況の ※ が押された (前の行とまとめる / 次の行とまとめる / 分ける) */
+  merge: [row: BookRow]
 }>()
+
+/** 運行状況の ※: 選べることがあれば押せる (借りた点呼の ※ と同じ下線)、無ければ文字だけ */
+function markTag(row: BookRow) {
+  return row.mergeActions.length ? 'button' : 'span'
+}
+function markAttrs(row: BookRow) {
+  const base = 'book-mark text-(--ui-primary) print:text-inherit'
+  if (!row.mergeActions.length) return { class: base }
+  return { type: 'button', class: `${base} underline print:no-underline`, 'aria-label': `運行状況 ${row.tripsMark} をまとめる / 分ける` }
+}
+function openMerge(row: BookRow) {
+  if (row.mergeActions.length) emit('merge', row)
+}
 
 /** 本日の伝達事項の枠を押したら (書いていなければ書く、書いてあれば履歴) */
 const noticeClick = computed(() => props.officeId ? cellClick(noticeTarget(props.officeId, props.notice ?? null), !!props.notice) : null)
@@ -256,13 +271,9 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
               @click="onClick(row, statusClick(row))"
               @keydown.enter.space.self.prevent="onClick(row, statusClick(row))"
             >
-              <div v-if="row.statusEntry" class="whitespace-pre-line">{{ row.trips[0] }}<span v-if="row.tripsMark" class="book-mark ml-0.5 text-(--ui-primary) print:text-inherit" @click.stop>{{ row.tripsMark }}</span></div>
-              <template v-else>
-                <div v-for="(t, i) in row.trips" :key="t">
-                  {{ t }}<span v-if="row.tripsMark && i === row.trips.length - 1" class="book-mark ml-0.5 text-(--ui-primary) print:text-inherit" @click.stop>{{ row.tripsMark }}</span>
-                </div>
-                <span v-if="row.tripsMark && !row.trips.length" class="book-mark text-(--ui-primary) print:text-inherit" @click.stop>{{ row.tripsMark }}</span>
-              </template>
+              <!-- 手書きの運行状況も trips の 1 行。※ は最後の行の後ろ (行が無ければ ※ だけ) -->
+              <div v-for="(t, i) in row.trips" :key="i" class="whitespace-pre-line">{{ t }}<component :is="markTag(row)" v-if="row.tripsMark && i === row.trips.length - 1" v-bind="markAttrs(row)" class="ml-0.5" @click.stop="openMerge(row)">{{ row.tripsMark }}</component></div>
+              <component :is="markTag(row)" v-if="row.tripsMark && !row.trips.length" v-bind="markAttrs(row)" @click.stop="openMerge(row)">{{ row.tripsMark }}</component>
             </td>
             <template v-for="p in BOOK_PHASES" :key="p.key">
               <template v-for="col in p.columns" :key="`${p.key}-${col}`">

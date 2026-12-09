@@ -8,6 +8,7 @@ import {
   type BookRow,
   type BookSlot,
   type LinkKind,
+  type MergeAction,
   type TenkoListItem,
 } from '~/utils/tenko-book-table'
 import { borrowCandidates } from '~/utils/tenko-links'
@@ -15,6 +16,7 @@ import { blankLocationCount, blankLocationNotice, locationOfficeOptions } from '
 import {
   PRINT_MANUAL_COLOR_KEY,
   entryCellName,
+  mergeTitle,
   parsePrintManualColor,
   writeTitle,
   type EntryTarget,
@@ -56,6 +58,16 @@ function openHistory(row: BookRow, kind: LinkKind) {
   linkSlot.value = slot
   linkTitle.value = `${slotTitle(row, kind)} ${slot.mark} の履歴`
   historyOpen.value = true
+}
+
+// 運行状況の ※ から運行をまとめる / 分ける
+const mergeOpen = ref(false)
+const mergeActions = ref<MergeAction[]>([])
+const mergeModalTitle = ref('')
+function openMerge(row: BookRow) {
+  mergeActions.value = row.mergeActions
+  mergeModalTitle.value = mergeTitle(row)
+  mergeOpen.value = true
 }
 
 // 点呼一覧のモーダル (営業所の key か所属未確定。読み直した後も今の点呼簿から引く)
@@ -216,6 +228,7 @@ const mailPreviewOpen = ref(false)
           :notes="o.notes"
           @others="openList(o.key)"
           @history="openHistory"
+          @merge="openMerge"
           @write="(row, target) => openWrite(o.key, o.heading, row, target)"
           @entry-history="(row, target) => openEntryHistory(o.heading, row, target)"
         >
@@ -249,5 +262,6 @@ const mailPreviewOpen = ref(false)
     <BorrowTenkoModal v-model:open="borrowOpen" :title="linkTitle" :target="linkSlot" :date="date" :candidates="candidates" @saved="load" />
     <TenkoLinkHistoryModal v-model:open="historyOpen" :title="linkTitle" :target="linkSlot" :date="date" @saved="load" />
     <MailPreviewModal v-model:open="mailPreviewOpen" :date="date" />
+    <MergeRowsModal v-model:open="mergeOpen" :title="mergeModalTitle" :actions="mergeActions" :date="date" @saved="load" />
   </div>
 </template>
