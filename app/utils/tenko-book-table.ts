@@ -3,7 +3,9 @@
  *
  * - 応答は rust-tenko-book-worker の `GET /api/tenko-book/book?date=YYYY-MM-DD`
  *   (crates/tenko-book/src/book.rs の `Book`)
- * - 時刻は UTC で返る。表示は JST、日付の境目も JST
+ * - 点呼の時刻 (`recorded_at`) は本物の UTC。表示は JST、日付の境目も JST
+ * - デジタコの出庫・帰庫 (`garage_out_at` / `garage_in_at`) は末尾に `Z` が付くが中身は日本時間の壁時計。
+ *   時差を足さずに文字列の日付・時刻をそのまま使う (`formatDtakoWallClock`)
  * - 行のキーは `employee_id` (= デジタコの `driver_id`)
  */
 import { formatJstClock } from '@ohishi-exp/dtako-kit'
@@ -33,7 +35,7 @@ export interface Row {
   pre: Tenko | null
   post: Tenko | null
   normal: Tenko | null
-  /** UTC の ISO 時刻 */
+  /** デジタコの日時。`Z` 付きだが中身は日本時間の壁時計 (UTC ではない) */
   garage_out_at: string | null
   garage_in_at: string | null
   trips: Trip[]
@@ -87,11 +89,11 @@ export interface BookRow {
   pre: TenkoCell | null
   post: TenkoCell | null
   normal: TenkoCell | null
-  /** 出庫 (JST。選んだ日と違えば日付つき) */
+  /** 出庫 (デジタコの壁時計そのまま。選んだ日と違えば日付つき) */
   garageOut: string
   /** 帰庫 (同上) */
   garageIn: string
-  /** 運行の様子 (「得意先 発地→着地」を 1 行ずつ。無ければ「—」1 行) */
+  /** 運行の様子 (「発地→着地」を 1 行ずつ。無ければ「—」1 行) */
   trips: string[]
 }
 
@@ -146,16 +148,22 @@ export function yesterdayJst(now: Date): string {
   return shiftDate(today, -1)
 }
 
+const WALL_CLOCK_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})/
+
 /**
- * 出庫・帰庫の時刻 (JST HH:MM)。JST の日付が date (YYYY-MM-DD) と違えば「12/08 03:10」のように日付も。
- * 無ければ「—」
+ * デジタコの出庫・帰庫の時刻 (HH:MM)。
+ * 末尾に `Z` が付くが中身は日本時間の壁時計なので、時差を足さず文字列の日付・時刻をそのまま使う
+ * (点呼の `recorded_at` は本物の UTC なので `formatJstClock` で JST に直す。取り違えないこと)。
+ * 文字列の日付が date (YYYY-MM-DD) と違えば「12/08 03:10」のように日付も。
+ * 無ければ「—」、形が読めなければ文字列のまま
  */
-export function formatGarageTime(iso: string | null, date: string): string {
-  if (!iso) return EMPTY
-  const clock = formatJstClock(iso)
-  const jstDate = toDateString(Date.parse(iso) + JST_OFFSET_MS)
-  if (jstDate === date) return clock
-  return `${jstDate.slice(5, 7)}/${jstDate.slice(8, 10)} ${clock}`
+export function formatDtakoWallClock(wallClock: string | null, date: string): string {
+  if (!wallClock) return EMPTY
+  const m = WALL_CLOCK_RE.exec(wallClock)
+  if (!m) return wallClock
+  const [, y, mo, d, clock] = m
+  if (`${y}-${mo}-${d}` === date) return clock!
+  return `${mo}/${d} ${clock}`
 }
 
 const ALCOHOL_LABELS: Record<string, string> = {
@@ -187,13 +195,18 @@ export function toCell(t: Tenko | null): TenkoCell | null {
   }
 }
 
-/** 運行の様子 (「得意先 発地→着地」を 1 行ずつ)。無ければ「—」1 行 */
+/**
+ * 運行の様子 (「発地→着地」を 1 行ずつ)。得意先は出さない。
+ * 発地も着地も空の明細は出さず、同じ「発地→着地」は最初に出た順で 1 行にまとめる (回数は付けない)。
+ * 何も残らなければ「—」1 行
+ */
 export function formatTrips(trips: Trip[]): string[] {
-  if (trips.length === 0) return [EMPTY]
-  return trips.map((t) => {
-    const route = `${t.origin || EMPTY}→${t.dest || EMPTY}`
-    return t.customer_name ? `${t.customer_name} ${route}` : route
-  })
+  const routes = new Set<string>()
+  for (const t of trips) {
+    if (!t.origin && !t.dest) continue
+    routes.add(`${t.origin || EMPTY}→${t.dest || EMPTY}`)
+  }
+  return routes.size ? [...routes] : [EMPTY]
 }
 
 /** 応答の 1 行 → 表の 1 行 (date は選んだ日 YYYY-MM-DD) */
@@ -204,8 +217,8 @@ export function toBookRow(row: Row, date: string): BookRow {
     pre: toCell(row.pre),
     post: toCell(row.post),
     normal: toCell(row.normal),
-    garageOut: formatGarageTime(row.garage_out_at, date),
-    garageIn: formatGarageTime(row.garage_in_at, date),
+    garageOut: formatDtakoWallClock(row.garage_out_at, date),
+    garageIn: formatDtakoWallClock(row.garage_in_at, date),
     trips: formatTrips(row.trips),
   }
 }

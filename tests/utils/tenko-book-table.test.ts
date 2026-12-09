@@ -4,7 +4,7 @@ import {
   REASON_LABELS,
   buildBookView,
   formatAlcohol,
-  formatGarageTime,
+  formatDtakoWallClock,
   formatTrips,
   officeHeading,
   reasonLabel,
@@ -109,18 +109,27 @@ describe('formatAlcohol', () => {
   })
 })
 
-describe('formatGarageTime', () => {
-  it('選んだ日 (JST) なら HH:MM だけ', () => {
-    expect(formatGarageTime('2026-12-06T21:30:00Z', DATE)).toBe('06:30')
+describe('formatDtakoWallClock', () => {
+  it('Z 付きでも中身は日本時間の壁時計: 時差を足さずそのまま HH:MM', () => {
+    expect(formatDtakoWallClock('2026-12-07T06:30:00Z', DATE)).toBe('06:30')
   })
 
-  it('JST で前日・翌日なら日付つき', () => {
-    expect(formatGarageTime('2026-12-07T18:10:00Z', DATE)).toBe('12/08 03:10')
-    expect(formatGarageTime('2026-12-06T14:00:00Z', DATE)).toBe('12/06 23:00')
+  it('2026-12-08T13:22:34Z は 13:22 と出る (22:22 ではない)', () => {
+    expect(formatDtakoWallClock('2026-12-08T13:22:34Z', '2026-12-08')).toBe('13:22')
+  })
+
+  it('文字列の日付が選んだ日と違えば日付つき (時差で日をまたがせない)', () => {
+    expect(formatDtakoWallClock('2026-12-08T03:10:00Z', DATE)).toBe('12/08 03:10')
+    expect(formatDtakoWallClock('2026-12-06T23:00:00Z', DATE)).toBe('12/06 23:00')
+    expect(formatDtakoWallClock('2026-12-07T20:00:00Z', DATE)).toBe('20:00')
   })
 
   it('無ければ「—」', () => {
-    expect(formatGarageTime(null, DATE)).toBe(EMPTY)
+    expect(formatDtakoWallClock(null, DATE)).toBe(EMPTY)
+  })
+
+  it('形が読めなければ文字列のまま', () => {
+    expect(formatDtakoWallClock('不明', DATE)).toBe('不明')
   })
 })
 
@@ -139,16 +148,36 @@ describe('toCell', () => {
 })
 
 describe('formatTrips', () => {
-  it('「得意先 発地→着地」を 1 行ずつ', () => {
+  it('得意先は出さず「発地→着地」を 1 行ずつ', () => {
     expect(formatTrips([
       { customer_name: 'A 商事', origin: '札幌', dest: '旭川' },
       { customer_name: 'B 物流', origin: '旭川', dest: '札幌' },
-    ])).toEqual(['A 商事 札幌→旭川', 'B 物流 旭川→札幌'])
+    ])).toEqual(['札幌→旭川', '旭川→札幌'])
   })
 
-  it('得意先が空なら経路だけ、発地・着地が空なら「—」', () => {
+  it('発地・着地の片方が空ならそこを「—」', () => {
     expect(formatTrips([{ customer_name: '', origin: '', dest: '函館' }])).toEqual(['—→函館'])
-    expect(formatTrips([{ customer_name: 'C 運送', origin: '函館', dest: '' }])).toEqual(['C 運送 函館→—'])
+    expect(formatTrips([{ customer_name: 'C 運送', origin: '函館', dest: '' }])).toEqual(['函館→—'])
+  })
+
+  it('発地も着地も空の明細は出さない', () => {
+    expect(formatTrips([
+      { customer_name: '運行記録簿用', origin: '', dest: '' },
+      { customer_name: 'A 商事', origin: '札幌', dest: '旭川' },
+    ])).toEqual(['札幌→旭川'])
+  })
+
+  it('同じ「発地→着地」は最初に出た順で 1 行にまとめる (回数は付けない)', () => {
+    expect(formatTrips([
+      { customer_name: 'A 商事', origin: '札幌', dest: '旭川' },
+      { customer_name: 'B 物流', origin: '旭川', dest: '札幌' },
+      { customer_name: 'C 運送', origin: '札幌', dest: '旭川' },
+      { customer_name: 'A 商事', origin: '旭川', dest: '札幌' },
+    ])).toEqual(['札幌→旭川', '旭川→札幌'])
+  })
+
+  it('全部消えたら「—」1 行', () => {
+    expect(formatTrips([{ customer_name: '運行記録簿用', origin: '', dest: '' }])).toEqual([EMPTY])
   })
 
   it('無ければ「—」1 行', () => {
@@ -161,8 +190,8 @@ describe('toBookRow', () => {
     expect(toBookRow(row({
       pre: tenko(),
       post: tenko({ recorded_at: '2026-12-07T09:00:00Z', manager_name: '管理者B' }),
-      garage_out_at: '2026-12-06T21:30:00Z',
-      garage_in_at: '2026-12-07T18:10:00Z',
+      garage_out_at: '2026-12-07T06:30:00Z',
+      garage_in_at: '2026-12-08T03:10:00Z',
       trips: [{ customer_name: 'A 商事', origin: '札幌', dest: '旭川' }],
     }), DATE)).toEqual({
       employee_id: 'e1',
@@ -172,7 +201,7 @@ describe('toBookRow', () => {
       normal: null,
       garageOut: '06:30',
       garageIn: '12/08 03:10',
-      trips: ['A 商事 札幌→旭川'],
+      trips: ['札幌→旭川'],
     })
   })
 })
