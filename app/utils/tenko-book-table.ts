@@ -53,6 +53,11 @@ export interface Trip {
   customer_name: string
   origin: string
   dest: string
+  /**
+   * 積み (`load`)・積みと降しの間の日 (`transit`)・降し (`unload`)。
+   * まだ出していない worker の版もあるので optional (無ければ `load` と同じ)
+   */
+  kind?: 'load' | 'transit' | 'unload'
 }
 
 /** 乗務員 1 人の 1 日 (book.rs `Row`) */
@@ -243,18 +248,41 @@ export function formatTenkoTime(recordedAt: string, date: string): string {
   return clockOn(new Date(ms + JST_OFFSET_MS).toISOString(), date)!
 }
 
+/** 積みの「発地→着地」(発地も着地も空なら null = 出さない) */
+function loadLabel(t: Trip): string | null {
+  if (!t.origin && !t.dest) return null
+  return `${t.origin || EMPTY}→${t.dest || EMPTY}`
+}
+
 /**
- * 運行の様子 (「発地→着地」を 1 行ずつ)。得意先は出さない。
- * 発地も着地も空の明細は出さず、同じ「発地→着地」は最初に出た順で 1 行にまとめる (回数は付けない)。
+ * 運行の様子 (文言は worker のメールと同じ)。得意先は出さない。
+ * - 積み (`kind` が無い古い worker も): 「発地→着地」。発地も着地も空の明細は出さない
+ * - 間の日 (`transit`): 「<着地>向走行中」(着地が空なら「走行中」)
+ * - 降し (`unload`): 「<着地>降し」(着地が空なら「降し」)。同じ日に積みもあれば最初の積みと組にして
+ *   「<着地>降し　<発地>→<着地>」の 1 行 (残りの積みは別の行)
+ *
+ * 並びは降し → 積み → 走行中。同じ文言は最初に出た順で 1 行にまとめる (回数は付けない)。
  * 何も残らなければ「—」1 行
  */
 export function formatTrips(trips: Trip[]): string[] {
-  const routes = new Set<string>()
+  const unloads: string[] = []
+  const loads: string[] = []
+  const transits: string[] = []
   for (const t of trips) {
-    if (!t.origin && !t.dest) continue
-    routes.add(`${t.origin || EMPTY}→${t.dest || EMPTY}`)
+    if (t.kind === 'unload') unloads.push(`${t.dest}降し`)
+    else if (t.kind === 'transit') transits.push(t.dest ? `${t.dest}向走行中` : '走行中')
+    else {
+      const label = loadLabel(t)
+      if (label) loads.push(label)
+    }
   }
-  return routes.size ? [...routes] : [EMPTY]
+  const [firstUnload, ...restUnloads] = unloads
+  const lines = firstUnload === undefined
+    ? [...loads, ...transits]
+    : loads.length
+      ? [`${firstUnload}\u3000${loads[0]}`, ...restUnloads, ...loads.slice(1), ...transits]
+      : [firstUnload, ...restUnloads, ...transits]
+  return lines.length ? [...new Set(lines)] : [EMPTY]
 }
 
 /** 営業所の見出し (「会社名 営業所名」。会社名が無ければ営業所名だけ) */

@@ -248,6 +248,46 @@ describe('formatTrips', () => {
   it('無ければ「—」1 行', () => {
     expect(formatTrips([])).toEqual([EMPTY])
   })
+
+  it('kind が load なら kind が無い (古い worker) のと同じ「発地→着地」', () => {
+    expect(formatTrips([{ customer_name: 'A 商事', origin: '札幌', dest: '福岡', kind: 'load' }])).toEqual(['札幌→福岡'])
+  })
+
+  it('積みと降しの間の日は「<着地>向走行中」(着地が空なら「走行中」)', () => {
+    expect(formatTrips([{ customer_name: 'A 商事', origin: '札幌', dest: '福岡', kind: 'transit' }])).toEqual(['福岡向走行中'])
+    expect(formatTrips([{ customer_name: 'A 商事', origin: '札幌', dest: '', kind: 'transit' }])).toEqual(['走行中'])
+  })
+
+  it('降しの日は「<着地>降し」(着地が空なら「降し」)', () => {
+    expect(formatTrips([{ customer_name: 'A 商事', origin: '札幌', dest: '福岡', kind: 'unload' }])).toEqual(['福岡降し'])
+    expect(formatTrips([{ customer_name: 'A 商事', origin: '', dest: '', kind: 'unload' }])).toEqual(['降し'])
+  })
+
+  it('同じ日に降しと積みがあれば最初の積みと組にして全角空白でつなぐ 1 行、残りの積みは別の行', () => {
+    expect(formatTrips([
+      { customer_name: 'A 商事', origin: '福岡', dest: '大阪', kind: 'load' },
+      { customer_name: 'B 物流', origin: '札幌', dest: '福岡', kind: 'unload' },
+      { customer_name: 'C 運送', origin: '福岡', dest: '広島' },
+    ])).toEqual(['福岡降し\u3000福岡→大阪', '福岡→広島'])
+  })
+
+  it('並びは降し → 積み → 走行中。降しが 2 件なら 2 件目は単独の行', () => {
+    expect(formatTrips([
+      { customer_name: 'A 商事', origin: '札幌', dest: '東京', kind: 'transit' },
+      { customer_name: 'B 物流', origin: '函館', dest: '仙台', kind: 'unload' },
+      { customer_name: 'C 運送', origin: '仙台', dest: '東京', kind: 'load' },
+      { customer_name: 'D 商事', origin: '旭川', dest: '盛岡', kind: 'unload' },
+    ])).toEqual(['仙台降し\u3000仙台→東京', '盛岡降し', '東京向走行中'])
+  })
+
+  it('降しと走行中だけ (積みが無い) なら降しを単独で先に。同じ文言はまとめる', () => {
+    expect(formatTrips([
+      { customer_name: 'A 商事', origin: '札幌', dest: '東京', kind: 'transit' },
+      { customer_name: 'B 物流', origin: '函館', dest: '福岡', kind: 'unload' },
+      { customer_name: 'C 運送', origin: '旭川', dest: '東京', kind: 'transit' },
+      { customer_name: 'D 運送', origin: '', dest: '', kind: 'load' },
+    ])).toEqual(['福岡降し', '東京向走行中'])
+  })
 })
 
 describe('officeHeading', () => {
