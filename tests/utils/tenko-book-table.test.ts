@@ -13,6 +13,8 @@ import {
   crewSlots,
   dtakoShift,
   dtakoShiftNote,
+  mergeActions,
+  mergeRowKey,
   formatDtakoBookTime,
   isItTenko,
   isLocationBlank,
@@ -51,6 +53,7 @@ import {
   type BookCell,
   type Choice,
   type CrewRow,
+  type DtakoShift,
   type LinkInfo,
   type Row,
   type Tenko,
@@ -636,7 +639,7 @@ describe('midTenkos', () => {
 describe('vehicleBookRows', () => {
   it('運行の無い車両は乗務員を空にした車両だけの 1 行 (点呼の欄は全部空欄)', () => {
     expect(vehicleBookRows(vehicle(), DATE)).toEqual([
-      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '', slots: null, rowKey: 'vehicle:0101', crewEntry: null, statusEntry: null, addedEntry: null, shift: null, tripsMark: '' },
+      { key: '0101', vehicle: '札幌 100 あ 1234', crew: '', trips: [], pre: [BLANK], mid: [BLANK], post: [BLANK], othersLabel: '', slots: null, rowKey: 'vehicle:0101', crewEntry: null, statusEntry: null, addedEntry: null, shift: null, tripsMark: '', mergeActions: [] },
     ])
   })
 
@@ -727,6 +730,7 @@ describe('buildBookView', () => {
       addedEntry: null,
       shift: null,
       tripsMark: '',
+      mergeActions: [],
       reason: 'デジタコの運行なし',
     }])
     expect(view.unplacedNotice).toBe('営業所が決まらない車両が 2 台あります (営業所の対応表を登録してください)')
@@ -890,30 +894,44 @@ describe('formatDtakoBookTime', () => {
   })
 })
 
+function shiftOf(name: string, vehicle: string, ...spans: [string, string | null, string | null][]): DtakoShift {
+  return { employeeId: 'e1', name, vehicle, spans: spans.map(([unkoNo, out, inAt]) => ({ unkoNo, out, in: inAt })) }
+}
+
 describe('dtakoShift / dtakoShiftNote', () => {
   it('デジタコの行で運行があるときだけ運行 1 件 (一番星だけ・運行の無い行は null)', () => {
     expect(dtakoShift(crew({ source: 'dtako', operations: [dtakoOp('U1', '2026-12-07T04:18:00Z', null)] }), '札幌 100 あ 1926'))
-      .toEqual({ employeeId: 'e1', name: '山田', vehicle: '札幌 100 あ 1926', out: '2026-12-07T04:18:00Z', in: null })
+      .toEqual({ employeeId: 'e1', name: '山田', vehicle: '札幌 100 あ 1926', spans: [{ unkoNo: 'U1', out: '2026-12-07T04:18:00Z', in: null }] })
     expect(dtakoShift(crew({ operations: [dtakoOp('U1', null, null)] }), 'x')).toBeNull()
     expect(dtakoShift(crew({ source: 'dtako' }), 'x')).toBeNull()
   })
 
   it('「※N 氏名: デジタコ 車番 出庫〜帰庫」。帰庫が無ければ「〜」まで、出庫が無ければ「—」、日が違えば日付つき', () => {
-    const s = { employeeId: 'e1', name: '岸上 勝吉', vehicle: '札幌 100 あ 1926', out: '2026-12-07T04:18:00Z', in: '2026-12-07T16:49:00Z' }
+    const s = shiftOf('岸上 勝吉', '札幌 100 あ 1926', ['U1', '2026-12-07T04:18:00Z', '2026-12-07T16:49:00Z'])
     expect(dtakoShiftNote('※1', s, DATE)).toBe('※1 岸上 勝吉: デジタコ 1926 4:18〜16:49')
-    expect(dtakoShiftNote('※2', { ...s, out: '2026-12-08T03:10:00Z', in: null }, DATE)).toBe('※2 岸上 勝吉: デジタコ 1926 12/08 3:10〜')
-    expect(dtakoShiftNote('※3', { ...s, out: null, in: null }, DATE)).toBe('※3 岸上 勝吉: デジタコ 1926 —〜')
+    expect(dtakoShiftNote('※2', shiftOf('岸上 勝吉', '札幌 100 あ 1926', ['U1', '2026-12-08T03:10:00Z', null]), DATE)).toBe('※2 岸上 勝吉: デジタコ 1926 12/08 3:10〜')
+    expect(dtakoShiftNote('※3', shiftOf('岸上 勝吉', '札幌 100 あ 1926', ['U1', null, null]), DATE)).toBe('※3 岸上 勝吉: デジタコ 1926 —〜')
   })
 
   it('出庫か帰庫のどちらかが点呼簿の日と違えば両方に日付 (両方その日なら時刻だけ)', () => {
-    const s = { employeeId: 'e1', name: '花田 和夫', vehicle: '札幌 100 あ 3829', out: '2026-12-07T13:08:00Z', in: '2026-12-07T13:27:00Z' }
-    expect(dtakoShiftNote('※1', s, DATE)).toBe('※1 花田 和夫: デジタコ 3829 13:08〜13:27')
+    const v = '札幌 100 あ 3829'
+    expect(dtakoShiftNote('※1', shiftOf('花田 和夫', v, ['U1', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z']), DATE)).toBe('※1 花田 和夫: デジタコ 3829 13:08〜13:27')
     // 出庫だけ前の日
-    expect(dtakoShiftNote('※1', { ...s, out: '2026-12-05T13:38:00Z', in: '2026-12-07T12:37:00Z' }, DATE))
+    expect(dtakoShiftNote('※1', shiftOf('花田 和夫', v, ['U1', '2026-12-05T13:38:00Z', '2026-12-07T12:37:00Z']), DATE))
       .toBe('※1 花田 和夫: デジタコ 3829 12/05 13:38〜12/07 12:37')
     // 帰庫だけ次の日
-    expect(dtakoShiftNote('※2', { ...s, out: '2026-12-07T22:10:00Z', in: '2026-12-08T03:05:00Z' }, DATE))
+    expect(dtakoShiftNote('※2', shiftOf('花田 和夫', v, ['U1', '2026-12-07T22:10:00Z', '2026-12-08T03:05:00Z']), DATE))
       .toBe('※2 花田 和夫: デジタコ 3829 12/07 22:10〜12/08 3:05')
+  })
+
+  it('まとめた行は運行を「 + 」でつなぐ (日付は運行ごと)', () => {
+    const s = shiftOf('花田 和夫', '札幌 100 あ 3829', ['U1', '2026-12-06T13:38:00Z', '2026-12-08T12:37:00Z'], ['U2', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z'])
+    expect(dtakoShiftNote('※2', s, DATE)).toBe('※2 花田 和夫: デジタコ 3829 12/06 13:38〜12/08 12:37 + 13:08〜13:27')
+  })
+
+  it('運行が 2 件の行は運行をそのまま並べる', () => {
+    expect(dtakoShift(crew({ source: 'dtako', operations: [dtakoOp('U1', null, null), dtakoOp('U2', '2026-12-07T13:08:00Z', null)] }), 'x')?.spans)
+      .toEqual([{ unkoNo: 'U1', out: null, in: null }, { unkoNo: 'U2', out: '2026-12-07T13:08:00Z', in: null }])
   })
 })
 
@@ -986,6 +1004,74 @@ describe('markRows (同じ乗務員のデジタコの行が 2 行以上)', () =>
       '※3 1926 乗務後: — の 19:00 の点呼を参照 (理由: 理由B)',
       '※4 山田: デジタコ 1926 16:50〜16:51',
     ])
+  })
+})
+
+describe('mergeActions (運行状況の ※ から運行をまとめる / 分ける)', () => {
+  function officeRows(vehicles: VehicleRow[]) {
+    return buildBookView(book({ offices: [{ office_id: 'o1', office_name: '本社', company_name: null, vehicles }] }), DATE).offices[0]!
+  }
+  const op = (no: string) => dtakoOp(no, '2026-12-07T04:00:00Z', '2026-12-07T05:00:00Z')
+
+  it('同じ乗務員・同じ車両: 1 行目は次の行とまとめる、2 行目以降は前の行とまとめる (書く運行はまとめられる側の最初の運行)', () => {
+    const o = officeRows([vehicle({
+      vehicle_name: '札幌 100 あ 3829',
+      crews: [
+        crew({ source: 'dtako', operations: [op('U1')] }),
+        crew({ source: 'dtako', operations: [op('U2')] }),
+        crew({ source: 'dtako', operations: [op('U3')] }),
+      ],
+    })])
+    expect(o.rows.map(r => r.mergeActions)).toEqual([
+      [{ kind: 'next', label: '次の行とまとめる', unkoNos: ['U2'], merge: true }],
+      [{ kind: 'prev', label: '前の行とまとめる', unkoNos: ['U2'], merge: true }],
+      [{ kind: 'prev', label: '前の行とまとめる', unkoNos: ['U3'], merge: true }],
+    ])
+  })
+
+  it('まとめた行は 1 行だけでも ※ を付けて「分ける」(2 つ目以降の運行それぞれ)。備考は運行を「 + 」で 1 行', () => {
+    const o = officeRows([vehicle({
+      vehicle_name: '札幌 100 あ 3829',
+      crews: [
+        crew({ name: '花田 和夫', source: 'dtako', operations: [op('U1'), dtakoOp('U2', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z'), op('U3')] }),
+        crew({ employee_id: 'e2', name: '鈴木', source: 'dtako', operations: [op('U9')] }),
+      ],
+    })])
+    expect(o.rows.map(r => r.tripsMark)).toEqual(['※1', ''])
+    expect(o.rows[0]!.mergeActions).toEqual([{ kind: 'split', label: '分ける', unkoNos: ['U2', 'U3'], merge: false }])
+    expect(o.rows[1]!.mergeActions).toEqual([])
+    expect(o.notes).toEqual(['※1 花田 和夫: デジタコ 3829 4:00〜5:00 + 13:08〜13:27 + 4:00〜5:00'])
+  })
+
+  it('まとめた行の後ろに分かれた行があれば、まとめた行は「次の行とまとめる」と「分ける」、後ろの行は「前の行とまとめる」', () => {
+    const o = officeRows([vehicle({
+      crews: [
+        crew({ source: 'dtako', operations: [op('U1'), op('U2')] }),
+        crew({ source: 'dtako', operations: [op('U3')] }),
+      ],
+    })])
+    expect(o.rows.map(r => r.mergeActions.map(a => [a.kind, a.unkoNos]))).toEqual([
+      [['next', ['U3']], ['split', ['U2']]],
+      [['prev', ['U3']]],
+    ])
+  })
+
+  it('同じ乗務員でも車両が違う行とはまとめない (※ は付くが選べることは無い)', () => {
+    const o = officeRows([
+      vehicle({ vehicle_cd: '0101', vehicle_name: '札幌 100 あ 3829', crews: [crew({ source: 'dtako', operations: [op('U1')] })] }),
+      vehicle({ vehicle_cd: '0102', vehicle_name: '札幌 100 あ 1926', crews: [crew({ source: 'dtako', operations: [op('U2')] })] }),
+    ])
+    expect(o.rows.map(r => [r.tripsMark, r.mergeActions])).toEqual([['※1', []], ['※2', []]])
+  })
+
+  it('運行の無い行 (shift が無い) は選べることが無い', () => {
+    const o = officeRows([vehicle({ crews: [crew()] })])
+    expect(mergeActions(o.rows, 0)).toEqual([])
+    expect(mergeActions(o.rows, 5)).toEqual([])
+  })
+
+  it('鍵は merge:<運行NO>', () => {
+    expect(mergeRowKey('U2')).toBe('merge:U2')
   })
 })
 

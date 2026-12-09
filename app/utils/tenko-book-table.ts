@@ -484,34 +484,50 @@ export function formatDtakoBookTime(wallClock: string | null, date: string): str
   return dropLeadingZero(formatDtakoWallClock(wallClock, date))
 }
 
-/** デジタコの行 (`source: "dtako"`・運行がある) の運行 1 件 (備考の「デジタコ 1926 4:18〜16:49」の材料) */
+/** デジタコの運行 1 件の出庫・帰庫 (壁時計。無ければ null) */
+export interface DtakoSpan {
+  unkoNo: string
+  out: string | null
+  in: string | null
+}
+
+/**
+ * デジタコの行 (`source: "dtako"`・運行がある) の運行 (備考の「デジタコ 1926 4:18〜16:49」の材料)。
+ * まとめた行 (worker が同じ乗務員・同じ車両の運行を 1 行にした) は運行が 2 件以上
+ */
 export interface DtakoShift {
   employeeId: string
   /** 乗務員名 (デジタコの名前。手書きの乗務員ではない) */
   name: string
   vehicle: string
-  /** 出庫・帰庫 (壁時計。無ければ null) */
-  out: string | null
-  in: string | null
+  /** 運行 (行の運行の順。1 件以上) */
+  spans: DtakoSpan[]
 }
 
-/** 乗務員の行 → デジタコの運行 1 件 (デジタコの行で運行があるときだけ。それ以外は null) */
+/** 乗務員の行 → デジタコの運行 (デジタコの行で運行があるときだけ。それ以外は null) */
 export function dtakoShift(c: CrewRow, vehicle: string): DtakoShift | null {
-  const op = c.operations[0]
-  if (c.source !== 'dtako' || !op) return null
-  return { employeeId: c.employee_id, name: c.name, vehicle, out: op.garage_out_at, in: op.garage_in_at }
+  if (c.source !== 'dtako' || !c.operations.length) return null
+  const spans = c.operations.map(op => ({ unkoNo: op.unko_no, out: op.garage_out_at, in: op.garage_in_at }))
+  return { employeeId: c.employee_id, name: c.name, vehicle, spans }
 }
 
 /**
- * 備考のデジタコの行 (「※3 岸上 勝吉: デジタコ 1926 4:18〜16:49」)。
- * 車番は 4 桁、帰庫が無ければ「4:18〜」。
+ * 運行 1 件の「出庫〜帰庫」。帰庫が無ければ「4:18〜」。
  * 出庫か帰庫のどちらかが点呼簿の日と違えば両方に日付 (「12/06 13:38〜12/08 12:37」。時刻が戻って見えないように)
  */
-export function dtakoShiftNote(mark: string, s: DtakoShift, date: string): string {
+function dtakoSpanLabel(s: DtakoSpan, date: string): string {
   const otherDay = [s.out, s.in].some(w => (w?.slice(0, 10) ?? date) !== date)
   // 日付を付けるときは、どの日とも一致しない date で書かせる
   const on = otherDay ? '' : date
-  return `${mark} ${s.name}: デジタコ ${vehicleNumber(s.vehicle)} ${formatDtakoBookTime(s.out, on)}〜${s.in ? formatDtakoBookTime(s.in, on) : ''}`
+  return `${formatDtakoBookTime(s.out, on)}〜${s.in ? formatDtakoBookTime(s.in, on) : ''}`
+}
+
+/**
+ * 備考のデジタコの行 (「※3 岸上 勝吉: デジタコ 1926 4:18〜16:49」)。車番は 4 桁。
+ * まとめた行は運行を「 + 」でつなぐ (「12/06 13:38〜12/08 12:37 + 13:08〜13:27」。日付は運行ごと)
+ */
+export function dtakoShiftNote(mark: string, s: DtakoShift, date: string): string {
+  return `${mark} ${s.name}: デジタコ ${vehicleNumber(s.vehicle)} ${s.spans.map(sp => dtakoSpanLabel(sp, date)).join(' + ')}`
 }
 
 /** 同じ乗務員のデジタコの行が 2 行以上ある乗務員 (employee_id) */
@@ -521,6 +537,64 @@ function multiShiftCrews(rows: BookRow[]): Set<string> {
     if (r.shift) counts.set(r.shift.employeeId, (counts.get(r.shift.employeeId) ?? 0) + 1)
   }
   return new Set([...counts].filter(([, n]) => n >= 2).map(([id]) => id))
+}
+
+/** 運行をまとめる鍵の頭 (`merge:<運行NO>` = この運行を直前の運行とまとめる。worker と同じ) */
+export const MERGE_PREFIX = 'merge:'
+
+/** 「この運行を直前の運行とまとめる」の行の鍵 */
+export function mergeRowKey(unkoNo: string): string {
+  return `${MERGE_PREFIX}${unkoNo}`
+}
+
+/** まとめる中身 (content が null = 分ける) */
+export const MERGE_TEXT = 'merge'
+
+/** 運行状況の ※ から選べること (前の行とまとめる / 次の行とまとめる / 分ける) */
+export type MergeKind = 'prev' | 'next' | 'split'
+
+export const MERGE_KIND_LABELS: Record<MergeKind, string> = {
+  prev: '前の行とまとめる',
+  next: '次の行とまとめる',
+  split: '分ける',
+}
+
+/** ※ から選べること 1 つ */
+export interface MergeAction {
+  kind: MergeKind
+  label: string
+  /** 書く運行 (`merge:<運行NO>` の運行NO。分けるは 2 つ目以降の運行それぞれ) */
+  unkoNos: string[]
+  /** true = まとめる (`{"text":"merge"}`)、false = 分ける (`null`) */
+  merge: boolean
+}
+
+function mergeAction(kind: MergeKind, unkoNos: string[]): MergeAction {
+  return { kind, label: MERGE_KIND_LABELS[kind], unkoNos, merge: kind !== 'split' }
+}
+
+/** 同じ乗務員・同じ車両のデジタコの行か */
+function sameCrewVehicle(a: DtakoShift, b: DtakoShift): boolean {
+  return a.employeeId === b.employeeId && a.vehicle === b.vehicle
+}
+
+/**
+ * 運行状況の ※ から選べること (表の上から見た rows の i 行目)。
+ * - 同じ乗務員・同じ車両の前の行がある: 前の行とまとめる (この行の最初の運行)
+ * - 無くて後ろの行がある (1 行目): 次の行とまとめる (次の行の最初の運行)
+ * - まとめた行 (運行が 2 件以上): 分ける (2 つ目以降の運行)
+ */
+export function mergeActions(rows: BookRow[], i: number): MergeAction[] {
+  const s = rows[i]?.shift
+  if (!s) return []
+  const same = (r: BookRow) => !!r.shift && sameCrewVehicle(r.shift, s)
+  const prev = rows.slice(0, i).some(same)
+  const next = rows.slice(i + 1).find(same)?.shift
+  const actions: MergeAction[] = []
+  if (prev) actions.push(mergeAction('prev', [s.spans[0]!.unkoNo]))
+  else if (next) actions.push(mergeAction('next', [next.spans[0]!.unkoNo]))
+  if (s.spans.length >= 2) actions.push(mergeAction('split', s.spans.slice(1).map(sp => sp.unkoNo)))
+  return actions
 }
 
 /** 様式の点呼 1 件の欄 */
@@ -669,8 +743,13 @@ export interface BookRow {
   addedEntry: EntryValue<StatusContent> | null
   /** デジタコの運行 (デジタコの行で運行があるときだけ。それ以外は null) */
   shift: DtakoShift | null
-  /** 運行状況の欄の印 (「※3」。同じ乗務員のデジタコの行が 2 行以上のとき。押しても何も開かない。無ければ空) */
+  /**
+   * 運行状況の欄の印 (「※3」。同じ乗務員のデジタコの行が 2 行以上のときと、まとめた行。無ければ空)。
+   * 押すと `mergeActions` を選ぶ (無ければ何も開かない)
+   */
   tripsMark: string
+  /** 運行状況の ※ から選べること (前の行とまとめる / 次の行とまとめる / 分ける。無ければ空) */
+  mergeActions: MergeAction[]
 }
 
 /** 乗務前・乗務後の欄 1 つを手で借りる材料 */
@@ -732,7 +811,9 @@ export function linkNote(mark: string, vehicle: string, kind: LinkKind, sourceVe
 /**
  * 営業所の表の上から順に ※ の通し番号 (※1, ※2 …) を付け、備考の行を番号の順に返す。
  * 1 行の中は運行状況 → 乗務前 → 乗務後の順。
- * - 運行状況: 同じ乗務員のデジタコの行が 2 行以上なら、その乗務員の各行 (手書きの運行状況でも付ける)。備考は 1 運行 1 行
+ * - 運行状況: 同じ乗務員のデジタコの行が 2 行以上なら、その乗務員の各行 (手書きの運行状況でも付ける)。
+ *   まとめた行 (運行が 2 件以上) にも付ける (分けられるように)。備考は ※ 1 つに 1 行 (まとめた行は運行を「 + 」でつなぐ)。
+ *   選べること (`mergeActions`) もここで入れる
  * - 乗務前・乗務後: 手で借りた欄 (手書きの欄は手書きを出すので付けない)
  * vehicleNames は車両コード → 車両名 (借りた元の車番を引く)
  */
@@ -740,9 +821,10 @@ export function markRows(rows: BookRow[], vehicleNames: Map<string, string>, dat
   const multi = multiShiftCrews(rows)
   const notes: string[] = []
   const next = () => `※${notes.length + 1}`
-  for (const r of rows) {
-    if (r.shift && multi.has(r.shift.employeeId)) {
+  rows.forEach((r, i) => {
+    if (r.shift && (multi.has(r.shift.employeeId) || r.shift.spans.length >= 2)) {
       r.tripsMark = next()
+      r.mergeActions = mergeActions(rows, i)
       notes.push(dtakoShiftNote(r.tripsMark, r.shift, date))
     }
     for (const kind of LINK_KINDS) {
@@ -753,7 +835,7 @@ export function markRows(rows: BookRow[], vehicleNames: Map<string, string>, dat
       const source = s.link.source_vehicle_cd == null ? null : vehicleNames.get(s.link.source_vehicle_cd) ?? null
       notes.push(linkNote(s.mark, r.vehicle, kind, source, r[kind][0]!.time, s.link.reason))
     }
-  }
+  })
   return notes
 }
 
@@ -944,6 +1026,7 @@ function bookRow(key: string, vehicle: string, row: Row | null, date: string, wr
     addedEntry: null,
     shift,
     tripsMark: '',
+    mergeActions: [],
   }
 }
 
