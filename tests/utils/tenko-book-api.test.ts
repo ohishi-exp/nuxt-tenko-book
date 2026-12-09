@@ -229,6 +229,13 @@ describe('メールの見本と宛先', () => {
     expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/mail-preview', options: { query: { date: '2026-12-08' } } }])
   })
 
+  it('mailSend は日付で /mail-send に POST して送れた人数を返す', async () => {
+    const res = { sent: 2, failed: 1 }
+    const { fetcher, calls } = fakeFetcher(res)
+    await expect(createTenkoBookApi(fetcher).mailSend('2026-12-08')).resolves.toEqual(res)
+    expect(calls).toEqual([{ url: '/api/proxy/api/tenko-book/mail-send', options: { method: 'POST', query: { date: '2026-12-08' } } }])
+  })
+
   it('mailRecipients は notify の alert-mail を group=tenko-book で叩く', async () => {
     const res = { group_exists: true, recipients: [] }
     const { fetcher, calls } = fakeFetcher(res)

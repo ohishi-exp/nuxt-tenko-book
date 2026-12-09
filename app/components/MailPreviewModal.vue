@@ -1,7 +1,15 @@
 <script setup lang="ts">
-import { mailPreviewErrorMessage, type MailPreview } from '~/utils/mail-recipients'
+import {
+  MAIL_SEND_CONFIRM,
+  mailPreviewErrorMessage,
+  mailSendErrorMessage,
+  mailSendResultMessage,
+  type MailPreview,
+  type MailSendResult,
+} from '~/utils/mail-recipients'
 
 // 毎朝 7 時に送る点呼簿のメールの見本 (その日の分)。HTML は sandbox の iframe に出す (script も外への遷移も止める)
+// 「今すぐ送る」は確認の段を 1 回挟んで `POST /mail-send` (送信中は押せない)
 const props = defineProps<{
   /** JST の YYYY-MM-DD */
   date: string
@@ -13,9 +21,35 @@ const preview = ref<MailPreview | null>(null)
 const loading = ref(false)
 const error = ref('')
 
+// 今すぐ送る
+const confirming = ref(false)
+const sending = ref(false)
+const sendResult = ref<MailSendResult | null>(null)
+const sendError = ref<{ message: string, toRecipients: boolean } | null>(null)
+
+async function send() {
+  if (sending.value) return
+  sending.value = true
+  sendResult.value = null
+  sendError.value = null
+  try {
+    sendResult.value = await api.mailSend(props.date)
+  }
+  catch (e) {
+    sendError.value = mailSendErrorMessage(e)
+  }
+  finally {
+    sending.value = false
+    confirming.value = false
+  }
+}
+
 let seq = 0
 async function load() {
   const mine = ++seq
+  confirming.value = false
+  sendResult.value = null
+  sendError.value = null
   loading.value = true
   error.value = ''
   preview.value = null
@@ -59,8 +93,35 @@ watch(open, (v) => {
       </div>
     </template>
     <template #footer>
-      <div class="flex w-full justify-end">
-        <UButton label="閉じる" color="neutral" variant="outline" @click="open = false" />
+      <div class="w-full space-y-3">
+        <UAlert
+          v-if="sendResult"
+          :color="sendResult.failed > 0 ? 'warning' : 'success'"
+          icon="i-lucide-mail-check"
+          :title="mailSendResultMessage(sendResult)"
+        />
+        <UAlert v-if="sendError" color="error" icon="i-lucide-circle-alert" :title="sendError.message">
+          <template v-if="sendError.toRecipients" #description>
+            <ULink to="/mail-recipients" class="underline">メールの宛先の画面へ</ULink>
+          </template>
+        </UAlert>
+        <UAlert v-if="confirming" color="warning" icon="i-lucide-send" :title="MAIL_SEND_CONFIRM">
+          <template #actions>
+            <UButton label="送る" icon="i-lucide-send" :loading="sending" :disabled="sending" @click="send" />
+            <UButton label="やめる" color="neutral" variant="outline" :disabled="sending" @click="confirming = false" />
+          </template>
+        </UAlert>
+        <div class="flex w-full justify-between gap-2">
+          <UButton
+            label="今すぐ送る"
+            icon="i-lucide-send"
+            color="primary"
+            variant="outline"
+            :disabled="!preview || confirming || sending"
+            @click="confirming = true"
+          />
+          <UButton label="閉じる" color="neutral" variant="outline" @click="open = false" />
+        </div>
       </div>
     </template>
   </UModal>

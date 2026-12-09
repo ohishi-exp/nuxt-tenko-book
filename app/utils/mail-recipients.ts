@@ -2,7 +2,7 @@
  * 毎朝 7 時の点呼簿のメール: 宛先 (notify のグループ「点呼簿」) の型・検査・失敗の文言と、メールの見本の失敗の文言。
  *
  * 宛先の口は notify-worker の `/api/notify/alert-mail?group=tenko-book` (nuxt-notify の宛先画面と同じ口)。
- * メールの見本は rust-tenko-book-worker の `GET /api/tenko-book/mail-preview?date=`。
+ * メールの見本は rust-tenko-book-worker の `GET /api/tenko-book/mail-preview?date=`、今すぐ送るは `POST /api/tenko-book/mail-send?date=`。
  */
 
 import { errorStatus } from './tenko-book-api'
@@ -87,6 +87,35 @@ export function mailPreviewErrorMessage(e: unknown): string {
   if (status === 403) return 'メールの見本を見る権限がありません'
   if (status === 404) return 'メールの見本はまだ使えません'
   return PREVIEW_FAILED
+}
+
+/** `POST /api/tenko-book/mail-send?date=` の 200 (送れた人数と送れなかった人数) */
+export interface MailSendResult {
+  sent: number
+  failed: number
+}
+
+export const MAIL_SEND_CONFIRM = 'この点呼簿を宛先 (メールの宛先の画面で宛先にした人) へ今すぐ送ります。よろしいですか？'
+
+export const SEND_FAILED = 'メールを送れませんでした。時間をおいてやり直してください'
+
+/** 今すぐ送るの結果の文言 (送れなかった人がいればそれも) */
+export function mailSendResultMessage(r: MailSendResult): string {
+  const sent = `${r.sent} 人に送りました`
+  return r.failed > 0 ? `${sent}。${r.failed} 人に送れませんでした` : sent
+}
+
+/**
+ * 今すぐ送るの失敗の文言。409 (no_recipients) は宛先の画面へのリンクを出す。
+ * 403 は権限、503 は送れない環境、404 は古い worker でまだ口が無い、それ以外は点呼簿の書き込みと同じ (`linkErrorMessage`)
+ */
+export function mailSendErrorMessage(e: unknown): { message: string, toRecipients: boolean } {
+  const status = errorStatus(e)
+  if (status === 409) return { message: '宛先がありません。メールの宛先の画面で宛先にしてください', toRecipients: true }
+  if (status === 403) return { message: '送る権限がありません', toRecipients: false }
+  if (status === 503) return { message: 'この環境では送れません', toRecipients: false }
+  if (status === 404) return { message: 'まだ使えません', toRecipients: false }
+  return { message: linkErrorMessage(e, SEND_FAILED), toRecipients: false }
 }
 
 /** グループに入っている宛先の件数の文言 */
