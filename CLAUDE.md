@@ -8,7 +8,7 @@
 - API は `$fetch('/api/proxy/api/...')` → `server/api/proxy` → auth-worker `/alc-proxy` (service binding `AUTH_WORKER`) → `/api/tenko-book/*` は rust-tenko-book-worker
 - 型と呼び出しは `app/utils/tenko-book-api.ts` に集約 (Bearer を載せ 401 で /login へ戻す `createAuthedFetcher` も)。画面は `useTenkoBookApi()` (`$fetch`・`navigateTo`・`useAuth` を渡すだけ)
 - 運行の型・時刻の表示・一覧取得の失敗文は `@ohishi-exp/dtako-kit` (nuxt-dtako-admin の `packages/dtako-kit`)。自動 import されないので明示 import
-- 画面: `/` は 1 日分の点呼簿 (全ト協の「点呼記録簿」記入例の列だけ。`/api/tenko-book/vehicle-book?date=` 1 本を `app/utils/tenko-book-table.ts` で営業所ごとの車両の表 + 所属未確定の表に組む。表は `app/components/BookTable.vue`)。1 行 = 車両 × 乗務員 (運行の無い車両も載せる)。中間点呼の欄は `others` (無い版の worker では `normal`)。営業所ごとの「点呼一覧」モーダル (`TenkoListModal.vue`) は全部の点呼を時刻順に。印刷は `main.css` の `@media print` (A4 横・営業所ごとに改ページ)
+- 画面: `/` は 1 日分の点呼簿 (大石運輸倉庫の「点呼記録簿」の様式: 会社名・タイトル・押印欄・日付・本日の伝達事項・注意書き + 乗務前始業 / 中間電話 / 乗務後終業の列。`/api/tenko-book/vehicle-book?date=` 1 本を `app/utils/tenko-book-table.ts` で営業所ごとの車両の表 + 所属未確定の表に組む。表と上部は `app/components/BookTable.vue`、丸で囲む「1・2・3」「有・無」は `ChoiceMarks.vue`)。1 行 = 車両 × 乗務員 (運行の無い車両も載せる)。点呼の無い欄は空 (手書き用)。中間の欄は `others` (無い版の worker では `normal`) のうち電話点呼だけ、残りは「他 N 件」→ 営業所ごとの「点呼一覧」モーダル (`TenkoListModal.vue`。全部の点呼を時刻順に)。印刷は `main.css` の `@media print` (A4 横・営業所ごとに改ページ、上部も営業所ごとに)
 - `/operations` は運行の確認 (同じ `/vehicle-book` を `app/utils/operations-table.ts` で車両ごとの出庫・帰庫 (デジタコの壁時計)・運行の様子 (一番星) に組む)。日付の操作と取得は `useVehicleBook` + `DayPicker.vue` で 2 画面共通
 - `/office-sources` は営業所の対応表 (一番星の部門・デジタコの営業所 → 点呼の営業所)。組み立ては `app/utils/office-sources.ts`、選び直した行だけ PUT / DELETE
 

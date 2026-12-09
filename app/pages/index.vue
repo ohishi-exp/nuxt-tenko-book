@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { buildKirokuView, printDateLabel, type TenkoListItem } from '~/utils/tenko-book-table'
+import { bookDateLabel, buildBookView, type TenkoListItem } from '~/utils/tenko-book-table'
 
-// 1 日分の点呼簿 (全ト協の「点呼記録簿」記入例の列。営業所ごとの車両 + 所属未確定)
+// 1 日分の点呼簿 (大石運輸倉庫の「点呼記録簿」の様式。営業所ごとの車両 + 所属未確定)
 const { date, book, loading, error, load, move } = useVehicleBook()
-const view = computed(() => (book.value ? buildKirokuView(book.value, date.value) : null))
-const printDate = computed(() => printDateLabel(date.value))
+const view = computed(() => (book.value ? buildBookView(book.value, date.value) : null))
+const dateLabel = computed(() => bookDateLabel(date.value))
 
 // 点呼一覧のモーダル
 const listOpen = ref(false)
@@ -50,23 +50,34 @@ function print() {
         この日の記録はありません
       </p>
 
-      <section v-for="o in view.offices" :key="o.key" class="print-section space-y-2">
-        <p class="hidden text-sm print:block">点呼記録簿　{{ printDate }}</p>
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-lg font-bold">{{ o.heading }}</h2>
+      <section v-for="o in view.offices" :key="o.key" class="print-section">
+        <BookTable
+          v-if="o.rows.length"
+          :rows="o.rows"
+          :company-name="o.companyName"
+          :office-name="o.officeName"
+          :date-label="dateLabel"
+          @others="openList(o.heading, o.tenkos)"
+        >
           <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(o.heading, o.tenkos)" />
-        </div>
-        <BookTable v-if="o.rows.length" :rows="o.rows" @others="openList(o.heading, o.tenkos)" />
-        <p v-else class="text-(--ui-text-muted)">この営業所の車両はありません</p>
+        </BookTable>
+        <template v-else>
+          <h2 class="text-lg font-bold">{{ o.heading }}</h2>
+          <p class="text-(--ui-text-muted)">この営業所の車両はありません</p>
+        </template>
       </section>
 
-      <section v-if="view.unassigned.length" class="print-section space-y-2">
-        <p class="hidden text-sm print:block">点呼記録簿　{{ printDate }}</p>
-        <div class="flex flex-wrap items-center gap-2">
-          <h2 class="text-lg font-bold">所属未確定</h2>
+      <section v-if="view.unassigned.length" class="print-section">
+        <BookTable
+          :rows="view.unassigned"
+          company-name=""
+          office-name="所属未確定"
+          :date-label="dateLabel"
+          unassigned
+          @others="openList('所属未確定', view.unassignedTenkos)"
+        >
           <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList('所属未確定', view.unassignedTenkos)" />
-        </div>
-        <BookTable :rows="view.unassigned" unassigned @others="openList('所属未確定', view.unassignedTenkos)" />
+        </BookTable>
       </section>
     </template>
 

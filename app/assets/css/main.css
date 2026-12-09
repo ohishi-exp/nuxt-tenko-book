@@ -1,7 +1,42 @@
 @import "tailwindcss";
 @import "@nuxt/ui";
 
-/* 点呼記録簿の印刷 (A4 横、営業所ごとに改ページ、表は紙幅に収める) */
+/* 点呼記録簿 (大石運輸倉庫の様式)。罫線は画面でもはっきり出す */
+.book-sheet .print-table th,
+.book-sheet .print-table td,
+.book-sheet .book-stamp th,
+.book-sheet .book-stamp td,
+.book-sheet .book-box {
+  border: 1px solid var(--ui-text-dimmed);
+}
+
+.book-sheet .book-stamp td {
+  width: 5rem;
+}
+
+.book-sheet .book-box-label {
+  border-right: 1px solid var(--ui-text-dimmed);
+}
+
+.book-title {
+  letter-spacing: 0.3em;
+}
+
+/* 「1・2・3」「有・無」の選択肢。該当だけ丸で囲む */
+.book-choice {
+  display: inline-block;
+  min-width: 1.4em;
+  text-align: center;
+  border: 1px solid transparent;
+  border-radius: 9999px;
+  line-height: 1.3;
+}
+
+.book-choice-on {
+  border-color: currentColor;
+}
+
+/* 印刷 (A4 横、営業所ごとに改ページ、表は紙幅に収める。罫線は黒、背景は白) */
 @page {
   size: A4 landscape;
   margin: 8mm;
@@ -12,6 +47,21 @@
     break-before: page;
   }
 
+  .book-sheet,
+  .book-sheet * {
+    color: #000 !important;
+    background: #fff !important;
+  }
+
+  .book-sheet .print-table th,
+  .book-sheet .print-table td,
+  .book-sheet .book-stamp th,
+  .book-sheet .book-stamp td,
+  .book-sheet .book-box,
+  .book-sheet .book-box-label {
+    border-color: #000 !important;
+  }
+
   .print-table-wrap {
     overflow: visible !important;
   }
@@ -20,23 +70,18 @@
     width: 100%;
     min-width: 0 !important;
     font-size: 6.5pt !important;
-    color: #000;
-    background: #fff !important;
   }
 
   .print-table th,
   .print-table td {
-    border-color: #000 !important;
-    color: #000 !important;
     white-space: normal !important;
     min-width: 0 !important;
     padding: 1px 2px !important;
   }
 
-  /* 先頭の 2 列 (運転者名・車両番号) と見出しの各行は折り返さない (見出しの改行は語の切れ目で持たせてある) */
-  .print-table .print-col-driver,
-  .print-table .print-col-vehicle,
-  .print-table .print-nowrap {
+  /* 見出しの各行・車番・乗務員・選択肢は折り返さない (見出しの改行は語の切れ目で持たせてある) */
+  .print-table .print-nowrap,
+  .print-table .book-choice {
     white-space: nowrap !important;
   }
 }
