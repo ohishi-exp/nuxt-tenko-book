@@ -920,18 +920,18 @@ describe('dtakoShift / dtakoShiftNote', () => {
 
   it('出庫か帰庫のどちらかが点呼簿の日と違えば両方に日付 (両方その日なら時刻だけ)', () => {
     const v = '札幌 100 あ 3829'
-    expect(dtakoShiftNote('※1', shiftOf('花田 和夫', v, ['U1', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z']), DATE)).toBe('※1 花田 和夫: デジタコ 3829 13:08〜13:27')
+    expect(dtakoShiftNote('※1', shiftOf('大石 一郎', v, ['U1', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z']), DATE)).toBe('※1 大石 一郎: デジタコ 3829 13:08〜13:27')
     // 出庫だけ前の日
-    expect(dtakoShiftNote('※1', shiftOf('花田 和夫', v, ['U1', '2026-12-05T13:38:00Z', '2026-12-07T12:37:00Z']), DATE))
-      .toBe('※1 花田 和夫: デジタコ 3829 12/05 13:38〜12/07 12:37')
+    expect(dtakoShiftNote('※1', shiftOf('大石 一郎', v, ['U1', '2026-12-05T13:38:00Z', '2026-12-07T12:37:00Z']), DATE))
+      .toBe('※1 大石 一郎: デジタコ 3829 12/05 13:38〜12/07 12:37')
     // 帰庫だけ次の日
-    expect(dtakoShiftNote('※2', shiftOf('花田 和夫', v, ['U1', '2026-12-07T22:10:00Z', '2026-12-08T03:05:00Z']), DATE))
-      .toBe('※2 花田 和夫: デジタコ 3829 12/07 22:10〜12/08 3:05')
+    expect(dtakoShiftNote('※2', shiftOf('大石 一郎', v, ['U1', '2026-12-07T22:10:00Z', '2026-12-08T03:05:00Z']), DATE))
+      .toBe('※2 大石 一郎: デジタコ 3829 12/07 22:10〜12/08 3:05')
   })
 
   it('まとめた行は運行を「 + 」でつなぐ (日付は運行ごと)', () => {
-    const s = shiftOf('花田 和夫', '札幌 100 あ 3829', ['U1', '2026-12-06T13:38:00Z', '2026-12-08T12:37:00Z'], ['U2', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z'])
-    expect(dtakoShiftNote('※2', s, DATE)).toBe('※2 花田 和夫: デジタコ 3829 12/06 13:38〜12/08 12:37 + 13:08〜13:27')
+    const s = shiftOf('大石 一郎', '札幌 100 あ 3829', ['U1', '2026-12-06T13:38:00Z', '2026-12-08T12:37:00Z'], ['U2', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z'])
+    expect(dtakoShiftNote('※2', s, DATE)).toBe('※2 大石 一郎: デジタコ 3829 12/06 13:38〜12/08 12:37 + 13:08〜13:27')
   })
 
   it('運行が 2 件の行は運行をそのまま並べる', () => {
@@ -950,16 +950,16 @@ describe('markRows (同じ乗務員のデジタコの行が 2 行以上)', () =>
       vehicle_cd: '0101',
       vehicle_name: '札幌 100 あ 3829',
       crews: [
-        crew({ name: '花田 和夫', source: 'dtako', operations: [dtakoOp('U1', '2026-12-06T13:38:00Z', '2026-12-07T12:37:00Z')], trips: [] }),
-        crew({ name: '花田 和夫', source: 'dtako', operations: [dtakoOp('U2', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z')] }),
-        crew({ name: '花田 和夫' }),
-        crew({ name: '花田 和夫', source: 'dtako' }),
+        crew({ name: '大石 一郎', source: 'dtako', operations: [dtakoOp('U1', '2026-12-06T13:38:00Z', '2026-12-07T12:37:00Z')], trips: [] }),
+        crew({ name: '大石 一郎', source: 'dtako', operations: [dtakoOp('U2', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z')] }),
+        crew({ name: '大石 一郎' }),
+        crew({ name: '大石 一郎', source: 'dtako' }),
       ],
     })])
     expect(o.rows.map(r => r.tripsMark)).toEqual(['※1', '※2', '', ''])
     expect(o.notes).toEqual([
-      '※1 花田 和夫: デジタコ 3829 12/06 13:38〜12/07 12:37',
-      '※2 花田 和夫: デジタコ 3829 13:08〜13:27',
+      '※1 大石 一郎: デジタコ 3829 12/06 13:38〜12/07 12:37',
+      '※2 大石 一郎: デジタコ 3829 13:08〜13:27',
     ])
   })
 
@@ -1038,14 +1038,14 @@ describe('mergeActions (運行状況の ※ から運行をまとめる / 分け
     const o = officeRows([vehicle({
       vehicle_name: '札幌 100 あ 3829',
       crews: [
-        crew({ name: '花田 和夫', source: 'dtako', operations: [op('U1'), dtakoOp('U2', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z'), op('U3')] }),
+        crew({ name: '大石 一郎', source: 'dtako', operations: [op('U1'), dtakoOp('U2', '2026-12-07T13:08:00Z', '2026-12-07T13:27:00Z'), op('U3')] }),
         crew({ employee_id: 'e2', name: '鈴木', source: 'dtako', operations: [op('U9')] }),
       ],
     })])
     expect(o.rows.map(r => r.tripsMark)).toEqual(['※1', ''])
     expect(o.rows[0]!.mergeActions).toEqual([{ kind: 'split', label: '分ける', unkoNos: ['U2', 'U3'], merge: false }])
     expect(o.rows[1]!.mergeActions).toEqual([])
-    expect(o.notes).toEqual(['※1 花田 和夫: デジタコ 3829 4:00〜5:00 + 13:08〜13:27 + 4:00〜5:00'])
+    expect(o.notes).toEqual(['※1 大石 一郎: デジタコ 3829 4:00〜5:00 + 13:08〜13:27 + 4:00〜5:00'])
   })
 
   it('まとめた行の後ろに分かれた行があれば、まとめた行は「次の行とまとめる」と「分ける」、後ろの行は「前の行とまとめる」', () => {

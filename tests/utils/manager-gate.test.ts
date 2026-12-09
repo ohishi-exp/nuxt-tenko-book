@@ -5,7 +5,7 @@ const base = { tenant_id: 't1', email: 'a@example.com' }
 
 describe('managerDenial', () => {
   it('allowed が true なら開ける (null)', () => {
-    expect(managerDenial({ ...base, allowed: true, employee: { name: '花田 和夫', role: ['manager'] } })).toBeNull()
+    expect(managerDenial({ ...base, allowed: true, employee: { name: '大石 一郎', role: ['manager'] } })).toBeNull()
   })
 
   it('allowed が無い古い worker は開けるとみなす', () => {
@@ -22,9 +22,9 @@ describe('managerDenial', () => {
   })
 
   it('結び付いた社員に manager / admin が無ければ氏名で', () => {
-    expect(managerDenial({ ...base, allowed: false, employee: { name: '花田 和夫', role: ['driver'] } })).toEqual({
+    expect(managerDenial({ ...base, allowed: false, employee: { name: '大石 一郎', role: ['driver'] } })).toEqual({
       title: NOT_MANAGER_TITLE,
-      detail: '花田 和夫さんには運行管理者の権限がありません',
+      detail: '大石 一郎さんには運行管理者の権限がありません',
       showLogout: false,
     })
   })
