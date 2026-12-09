@@ -12,7 +12,7 @@ import {
   type LinkKind,
   type PhaseKey,
 } from '~/utils/tenko-book-table'
-import { crewTarget, newMidTarget, statusTarget, tenkoTarget, type EntryTarget } from '~/utils/tenko-book-entries'
+import { ENTRY_SLOT_LABELS, cellClick, crewTarget, newMidTarget, statusTarget, tenkoTarget, type CellClick, type EntryTarget } from '~/utils/tenko-book-entries'
 
 // 大石運輸倉庫の「点呼記録簿」1 枚 (営業所 1 つ分、または所属未確定)。
 // 上部 (会社名・タイトル・押印欄・日付・伝達事項) と表。印刷でも営業所ごとにこの形で出す
@@ -30,43 +30,65 @@ const props = defineProps<{
 const emit = defineEmits<{
   /** 「他 N 件」が押された (点呼一覧を開く) */
   others: []
-  /** 空欄の「借りる」が押された */
-  borrow: [row: BookRow, kind: LinkKind]
   /** 借りた欄の印 (※1) が押された (履歴とやめる) */
   history: [row: BookRow, kind: LinkKind]
-  /** 「書く」「追加」が押された (手書きの入力) */
+  /** 手書きの無い欄が押された (書く。中間は新しく 1 件足す) */
   write: [row: BookRow, target: EntryTarget]
   /** 手書きの欄が押された (手書きの履歴と直す・消す) */
   entryHistory: [row: BookRow, target: EntryTarget]
 }>()
 
-/** 欄の手書きの入力を開く (書けない行は何もしない) */
-function openWrite(row: BookRow, target: EntryTarget | null) {
-  if (target) emit('write', row, target)
+/** 乗務員の欄を押したら */
+function crewClick(row: BookRow): CellClick | null {
+  return cellClick(crewTarget(row), !!row.crewEntry)
 }
 
-function openEntryHistory(row: BookRow, target: EntryTarget | null) {
-  if (target) emit('entryHistory', row, target)
+/** 運行状況の欄を押したら */
+function statusClick(row: BookRow): CellClick | null {
+  return cellClick(statusTarget(row), !!row.statusEntry)
 }
 
-/** 点呼の欄 1 件の手書きの材料 */
-function cellTarget(row: BookRow, key: PhaseKey, c: BookCell): EntryTarget | null {
-  return tenkoTarget(row, key, c)
+/** 点呼の欄 (乗務前・中間・乗務後) の空いた所を押したら。中間は新しく 1 件足す (鍵は画面が振る) */
+function phaseClick(row: BookRow, key: PhaseKey): CellClick | null {
+  if (key === 'mid') return cellClick(newMidTarget(row, ''), false)
+  const c = row[key][0]
+  return c ? cellClick(tenkoTarget(row, key, c), c.manual) : null
 }
 
-/** 中間に 1 件足す (鍵は画面が振る) */
-function addMid(row: BookRow) {
-  openWrite(row, newMidTarget(row, crypto.randomUUID()))
+/** 押せる欄の見た目 (押せない欄は何も付けない) */
+function clickClass(click: CellClick | null): string {
+  return click ? 'book-clickable' : ''
 }
 
-/** 乗務前・乗務後の点呼時刻の欄の、手で借りる材料 (中間・デジタコでない行は null) */
+/** 押せる欄のキーボード操作と読み上げ */
+function clickAttrs(click: CellClick | null) {
+  return click ? { tabindex: 0, role: 'button', 'aria-label': click.label, title: click.label } : {}
+}
+
+function onClick(row: BookRow, click: CellClick | null) {
+  if (!click) return
+  // 中間に足すときは押すたびに新しい鍵
+  const target = click.target.slot === 'mid' && click.open === 'write' ? newMidTarget(row, crypto.randomUUID()) : click.target
+  if (!target) return
+  if (click.open === 'history') emit('entryHistory', row, target)
+  else emit('write', row, target)
+}
+
+/** 中間の手書きの項目を押したら、その履歴 (欄の「追加」には行かない) */
+function onMidItem(e: Event, row: BookRow, key: PhaseKey, c: BookCell) {
+  if (key !== 'mid' || !c.manual) return
+  const click = cellClick(tenkoTarget(row, 'mid', c), true)
+  if (!click) return
+  e.stopPropagation()
+  emit('entryHistory', row, click.target)
+}
+
+const ENTRY_HISTORY_LABEL = `${ENTRY_SLOT_LABELS.mid}の手書きの履歴`
+
+/** 乗務前・乗務後の点呼時刻の欄の、手で借りた材料 (中間・デジタコでない行は null) */
 function slotOf(row: BookRow, key: PhaseKey, column: string): BookSlot | null {
   if (column !== 'time' || key === 'mid') return null
   return row.slots?.[key] ?? null
-}
-
-function openBorrow(row: BookRow, key: PhaseKey) {
-  if (key !== 'mid') emit('borrow', row, key)
 }
 
 function openHistory(row: BookRow, key: PhaseKey) {
@@ -159,67 +181,80 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
         <tbody>
           <tr v-for="row in rows" :key="row.key">
             <td :class="[td, 'print-nowrap']">{{ row.vehicle }}</td>
-            <td :class="[td, 'print-nowrap', { 'book-manual': !!row.crewEntry }]">
+            <td
+              :class="[td, 'print-nowrap', clickClass(crewClick(row)), { 'book-manual': !!row.crewEntry }]"
+              v-bind="clickAttrs(crewClick(row))"
+              @click="onClick(row, crewClick(row))"
+              @keydown.enter.space.self.prevent="onClick(row, crewClick(row))"
+            >
               <div class="flex items-baseline gap-2">
-                <button v-if="row.crewEntry" type="button" class="text-left" @click="openEntryHistory(row, crewTarget(row))">{{ row.crew }}</button>
-                <span v-else>{{ row.crew }}</span>
-                <UButton
-                  v-if="row.rowKey && !row.crewEntry"
-                  label="書く"
-                  size="xs"
-                  color="neutral"
-                  variant="ghost"
-                  class="print:hidden"
-                  @click="openWrite(row, crewTarget(row))"
-                />
+                <span>{{ row.crew }}</span>
                 <button
                   v-if="row.othersLabel"
                   type="button"
                   class="text-xs text-(--ui-primary) underline print:hidden"
-                  @click="emit('others')"
+                  @click.stop="emit('others')"
                 >
                   {{ row.othersLabel }}
                 </button>
               </div>
             </td>
-            <td :class="[td, { 'book-manual': !!row.statusEntry }]">
-              <button v-if="row.statusEntry" type="button" class="text-left whitespace-pre-line" @click="openEntryHistory(row, statusTarget(row))">{{ row.trips[0] }}</button>
+            <td
+              :class="[td, clickClass(statusClick(row)), { 'book-manual': !!row.statusEntry }]"
+              v-bind="clickAttrs(statusClick(row))"
+              @click="onClick(row, statusClick(row))"
+              @keydown.enter.space.self.prevent="onClick(row, statusClick(row))"
+            >
+              <div v-if="row.statusEntry" class="whitespace-pre-line">{{ row.trips[0] }}</div>
               <template v-else>
                 <div v-for="t in row.trips" :key="t">{{ t }}</div>
               </template>
-              <UButton
-                v-if="row.rowKey && !row.statusEntry"
-                label="書く"
-                size="xs"
-                color="neutral"
-                variant="ghost"
-                class="print:hidden"
-                @click="openWrite(row, statusTarget(row))"
-              />
             </td>
             <template v-for="p in BOOK_PHASES" :key="p.key">
               <template v-for="col in p.columns" :key="`${p.key}-${col}`">
                 <template v-if="col === 'alcohol'">
-                  <td :class="td">
-                    <div v-for="(c, i) in row[p.key]" :key="i" :class="{ 'book-manual': c.manual }"><ChoiceMarks :choices="c.detector" /></div>
+                  <td
+                    :class="[td, clickClass(phaseClick(row, p.key))]"
+                    v-bind="clickAttrs(phaseClick(row, p.key))"
+                    @click="onClick(row, phaseClick(row, p.key))"
+                    @keydown.enter.space.self.prevent="onClick(row, phaseClick(row, p.key))"
+                  >
+                    <div v-for="(c, i) in row[p.key]" :key="i" :class="{ 'book-manual': c.manual }" @click="onMidItem($event, row, p.key, c)"><ChoiceMarks :choices="c.detector" /></div>
                   </td>
-                  <td :class="td">
-                    <div v-for="(c, i) in row[p.key]" :key="i" :class="{ 'book-manual': c.manual }">
+                  <td
+                    :class="[td, clickClass(phaseClick(row, p.key))]"
+                    v-bind="clickAttrs(phaseClick(row, p.key))"
+                    @click="onClick(row, phaseClick(row, p.key))"
+                    @keydown.enter.space.self.prevent="onClick(row, phaseClick(row, p.key))"
+                  >
+                    <div v-for="(c, i) in row[p.key]" :key="i" :class="{ 'book-manual': c.manual }" @click="onMidItem($event, row, p.key, c)">
                       <ChoiceMarks :choices="c.drunk" />
                       <span v-if="c.drunkNote" class="ml-1 text-[0.8em]">{{ c.drunkNote }}</span>
                     </div>
                   </td>
                 </template>
-                <td v-else-if="col === 'method'" :class="td">
-                  <div v-for="(c, i) in row[p.key]" :key="i" :class="{ 'book-manual': c.manual }"><ChoiceMarks :choices="c.method" /></div>
+                <td
+                  v-else-if="col === 'method'"
+                  :class="[td, clickClass(phaseClick(row, p.key))]"
+                  v-bind="clickAttrs(phaseClick(row, p.key))"
+                  @click="onClick(row, phaseClick(row, p.key))"
+                  @keydown.enter.space.self.prevent="onClick(row, phaseClick(row, p.key))"
+                >
+                  <div v-for="(c, i) in row[p.key]" :key="i" :class="{ 'book-manual': c.manual }" @click="onMidItem($event, row, p.key, c)"><ChoiceMarks :choices="c.method" /></div>
                 </td>
-                <td v-else :class="td">
-                  <div v-for="(c, i) in row[p.key]" :key="i" class="min-h-[1.5em]" :class="{ 'book-manual': c.manual }">
+                <td
+                  v-else
+                  :class="[td, clickClass(phaseClick(row, p.key))]"
+                  v-bind="clickAttrs(phaseClick(row, p.key))"
+                  @click="onClick(row, phaseClick(row, p.key))"
+                  @keydown.enter.space.self.prevent="onClick(row, phaseClick(row, p.key))"
+                >
+                  <div v-for="(c, i) in row[p.key]" :key="i" class="min-h-[1.5em]" :class="{ 'book-manual': c.manual }" @click="onMidItem($event, row, p.key, c)">
                     <button
-                      v-if="c.manual && col === 'time'"
+                      v-if="p.key === 'mid' && c.manual && col === 'time' && row.rowKey"
                       type="button"
                       class="text-left"
-                      @click="openEntryHistory(row, cellTarget(row, p.key, c))"
+                      :aria-label="ENTRY_HISTORY_LABEL"
                     >
                       {{ cellText(c, col) }}
                     </button>
@@ -228,39 +263,11 @@ const td = 'px-1 py-0.5 align-top whitespace-nowrap'
                       v-if="slotOf(row, p.key, col)?.mark"
                       type="button"
                       class="book-mark ml-0.5 text-(--ui-primary) underline print:text-inherit print:no-underline"
-                      @click="openHistory(row, p.key)"
+                      @click.stop="openHistory(row, p.key)"
                     >
                       {{ slotOf(row, p.key, col)?.mark }}
                     </button>
-                    <UButton
-                      v-else-if="slotOf(row, p.key, col)?.canBorrow"
-                      label="借りる"
-                      size="xs"
-                      color="neutral"
-                      variant="outline"
-                      class="print:hidden"
-                      @click="openBorrow(row, p.key)"
-                    />
-                    <UButton
-                      v-if="col === 'time' && p.key !== 'mid' && row.rowKey && !c.manual"
-                      label="書く"
-                      size="xs"
-                      color="neutral"
-                      variant="ghost"
-                      class="print:hidden"
-                      @click="openWrite(row, cellTarget(row, p.key, c))"
-                    />
                   </div>
-                  <UButton
-                    v-if="col === 'time' && p.key === 'mid' && row.rowKey"
-                    label="追加"
-                    icon="i-lucide-plus"
-                    size="xs"
-                    color="neutral"
-                    variant="ghost"
-                    class="print:hidden"
-                    @click="addMid(row)"
-                  />
                 </td>
               </template>
             </template>

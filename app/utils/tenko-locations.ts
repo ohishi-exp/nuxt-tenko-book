@@ -15,6 +15,7 @@ import {
   officeHeading,
   otherTenkos,
   previousLabel,
+  shownReason,
   type Row,
   type TenkoListItem,
   type VehicleBook,
@@ -104,7 +105,7 @@ export function locationHistoryItems(list: LocationHistory[]): LocationHistoryIt
       changedBy: l.changed_by_name || EMPTY,
       previous: l.previous_label || EMPTY,
       office: l.office_id ? l.office_name || EMPTY : '登録をやめた',
-      reason: l.reason,
+      reason: shownReason(l.reason),
     }))
 }
 

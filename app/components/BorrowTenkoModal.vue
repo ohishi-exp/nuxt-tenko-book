@@ -2,7 +2,7 @@
 import { linkBody } from '~/utils/tenko-links'
 import type { BookSlot, TenkoListItem } from '~/utils/tenko-book-table'
 
-// 空欄の乗務前・乗務後に、その乗務員のその日の点呼を 1 つ選んで借りる (理由は必須)
+// 空欄の乗務前・乗務後に、その乗務員のその日の点呼を 1 つ選んで借りる (理由は任意)
 const props = defineProps<{
   title: string
   /** 借りる欄 (無ければ閉じている) */
@@ -29,7 +29,7 @@ watch(open, (v) => {
   error.value = ''
 })
 
-const canSave = computed(() => !!props.target && !!selected.value && !!reason.value.trim() && !saving.value)
+const canSave = computed(() => !!props.target && !!selected.value && !saving.value)
 
 async function submit() {
   if (!props.target || !canSave.value) return
@@ -47,7 +47,7 @@ const cell = 'border border-(--ui-border) px-2 py-1 text-left whitespace-nowrap'
   <UModal
     v-model:open="open"
     :title="title"
-    description="その乗務員のその日の点呼から 1 つ選び、理由を入れて保存します"
+    description="その乗務員のその日の点呼から 1 つ選んで保存します"
     :ui="{ overlay: 'print:hidden', content: 'print:hidden sm:max-w-3xl' }"
   >
     <template #body>
@@ -79,7 +79,7 @@ const cell = 'border border-(--ui-border) px-2 py-1 text-left whitespace-nowrap'
             </tbody>
           </table>
         </div>
-        <UFormField label="理由" required>
+        <UFormField label="理由">
           <UTextarea v-model="reason" :rows="2" class="w-full" placeholder="例: 乗り換えのため、前の車両の始業点呼を参照" />
         </UFormField>
         <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" />

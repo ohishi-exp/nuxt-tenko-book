@@ -5,6 +5,7 @@ import {
   PRESENCE_ITEMS,
   PRINT_MANUAL_COLOR_KEY,
   UNSET,
+  cellClick,
   cellLabel,
   contentLabel,
   crewTarget,
@@ -66,6 +67,21 @@ describe('cellLabel', () => {
 
   it('空欄は空', () => {
     expect(cellLabel(toBookCell(null, DATE))).toBe('')
+  })
+})
+
+describe('欄を押したら (cellClick)', () => {
+  it('手書きが無ければ書く、あれば履歴。中間に足すときは「中間を追加」', () => {
+    const pre = tenkoTarget(bookRow(), 'pre', toBookCell(null, DATE))!
+    expect(cellClick(pre, false)).toEqual({ open: 'write', target: pre, label: '乗務前を書く' })
+    expect(cellClick(pre, true)).toEqual({ open: 'history', target: pre, label: '乗務前の手書きの履歴' })
+    const mid = newMidTarget(bookRow(), 'u1')!
+    expect(cellClick(mid, false)!.label).toBe('中間を追加')
+    expect(cellClick(mid, true)!.label).toBe('中間の手書きの履歴')
+  })
+
+  it('書けない欄 (所属未確定) は何も開かない', () => {
+    expect(cellClick(null, false)).toBeNull()
   })
 })
 
@@ -173,13 +189,13 @@ describe('contentLabel / entryHistoryItems', () => {
     expect(contentLabel({ time: '07:05', method: 1 })).toBe('7:05 方法1')
   })
 
-  it('新しい順。日時は JST の「MM/DD HH:MM」、空の変えた人・前の値は「—」', () => {
+  it('新しい順。日時は JST の「MM/DD HH:MM」、空の変えた人・前の値は「—」、未記入の理由は空', () => {
     const list: EntryHistory[] = [
       { content: { time: '07:05' }, reason: '書く', previous_label: '空欄', changed_by_name: '管理者甲', created_at: '2026-12-08T01:00:00Z' },
-      { content: null, reason: '消す', previous_label: '', changed_by_name: '', created_at: '2026-12-08T02:30:00Z' },
+      { content: null, reason: '（未記入）', previous_label: '', changed_by_name: '', created_at: '2026-12-08T02:30:00Z' },
     ]
     expect(entryHistoryItems(list)).toEqual([
-      { key: '2026-12-08T02:30:00Z/0', changedAt: '12/08 11:30', changedBy: '—', previous: '—', content: '消した (自動の値に戻す)', reason: '消す' },
+      { key: '2026-12-08T02:30:00Z/0', changedAt: '12/08 11:30', changedBy: '—', previous: '—', content: '消した (自動の値に戻す)', reason: '' },
       { key: '2026-12-08T01:00:00Z/1', changedAt: '12/08 10:00', changedBy: '管理者甲', previous: '空欄', content: '7:05', reason: '書く' },
     ])
     // 元の配列は並べ替えない

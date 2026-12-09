@@ -12,6 +12,7 @@ import {
   collectTenkos,
   formatBookTime,
   formatTenkoTime,
+  shownReason,
   type BookSlot,
   type LinkKind,
   type TenkoListItem,
@@ -109,7 +110,7 @@ export function linkHistoryItems(links: TenkoLinkHistory[], kind: LinkKind, date
       changedBy: l.changed_by_name || EMPTY,
       previous: l.previous_label || EMPTY,
       tenkoTime: l.recorded_at ? formatBookTime(l.recorded_at, date) : '借りるのをやめた',
-      reason: l.reason,
+      reason: shownReason(l.reason),
     }))
 }
 

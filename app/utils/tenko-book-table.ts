@@ -649,13 +649,23 @@ export function vehicleNumber(name: string): string {
   return digits.length >= 4 ? digits.slice(-4) : name
 }
 
+/** 理由を空で保存したとき worker が入れる文字 (画面では空で出す) */
+export const REASON_NOT_ENTERED = '（未記入）'
+
+/** 履歴・備考に出す理由 (空で保存した「（未記入）」は空) */
+export function shownReason(reason: string): string {
+  return reason === REASON_NOT_ENTERED ? '' : reason
+}
+
 /**
  * 備考の 1 行 (「※1 3834 乗務前: 3829 の 7:05 の点呼を参照 (理由: ○○)」)。
- * 元の車両が分からなければ「—」
+ * 元の車両が分からなければ「—」。理由が空 (未記入を含む) なら「(理由: …)」を付けない
  */
 export function linkNote(mark: string, vehicle: string, kind: LinkKind, sourceVehicle: string | null, time: string, reason: string): string {
   const source = sourceVehicle == null ? EMPTY : vehicleNumber(sourceVehicle)
-  return `${mark} ${vehicleNumber(vehicle)} ${LINK_KIND_LABELS[kind]}: ${source} の ${time} の点呼を参照 (理由: ${reason})`
+  const shown = shownReason(reason)
+  const tail = shown ? ` (理由: ${shown})` : ''
+  return `${mark} ${vehicleNumber(vehicle)} ${LINK_KIND_LABELS[kind]}: ${source} の ${time} の点呼を参照${tail}`
 }
 
 /**

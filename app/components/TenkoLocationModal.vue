@@ -3,7 +3,7 @@ import { HISTORY_FAILED, linkErrorMessage } from '~/utils/tenko-links'
 import { locationBody, locationHistoryItems, type LocationHistoryItem } from '~/utils/tenko-locations'
 import type { TenkoListItem } from '~/utils/tenko-book-table'
 
-// 点呼 1 件の場所 (点呼の営業所) を登録する。登録済みなら履歴と「変更」「登録をやめる」(理由は必須)
+// 点呼 1 件の場所 (点呼の営業所) を登録する。登録済みなら履歴と「変更」「登録をやめる」(理由は任意)
 const props = defineProps<{
   /** 場所を登録する点呼 (無ければ閉じている) */
   target: TenkoListItem | null
@@ -53,11 +53,11 @@ watch(open, (v) => {
 })
 
 const title = computed(() => props.target ? `${props.target.time} ${props.target.crew} の点呼の場所` : '点呼の場所')
-const hasReason = computed(() => !!reason.value.trim() && !saving.value)
+const notSaving = computed(() => !saving.value)
 
 async function submit(officeId: string | null) {
   const t = props.target
-  if (!t || !hasReason.value) return
+  if (!t || !notSaving.value) return
   if (await run(name => api.postTenkoLocation(locationBody(t, officeId, reason.value, name)))) {
     open.value = false
     emit('saved')
@@ -78,7 +78,7 @@ const cell = 'border border-(--ui-border) px-2 py-1 text-left'
   <UModal
     v-model:open="open"
     :title="title"
-    description="点呼の場所 (営業所) を選び、理由を入れて保存します。点呼の記録そのものは変わりません"
+    description="点呼の場所 (営業所) を選んで保存します。点呼の記録そのものは変わりません"
     :ui="{ overlay: 'print:hidden', content: 'print:hidden sm:max-w-3xl' }"
   >
     <template #body>
@@ -105,7 +105,7 @@ const cell = 'border border-(--ui-border) px-2 py-1 text-left'
         <UFormField label="場所 (営業所)" required>
           <USelect v-model="office" :items="offices" placeholder="営業所を選ぶ" class="w-full" />
         </UFormField>
-        <UFormField label="理由" required>
+        <UFormField label="理由">
           <UTextarea v-model="reason" :rows="2" class="w-full" placeholder="例: 本社の端末で点呼したが場所が入っていなかった" />
         </UFormField>
         <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" />
@@ -120,13 +120,13 @@ const cell = 'border border-(--ui-border) px-2 py-1 text-left'
           color="error"
           variant="outline"
           :loading="saving"
-          :disabled="!hasReason"
+          :disabled="!notSaving"
           @click="submit(null)"
         />
         <UButton
           :label="target?.locationRegistered ? '変更' : '登録'"
           :loading="saving"
-          :disabled="!hasReason || !office"
+          :disabled="!notSaving || !office"
           @click="submit(office ?? null)"
         />
       </div>

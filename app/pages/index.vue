@@ -103,9 +103,22 @@ const entryLabel = ref('')
 function rowLabel(row: BookRow, target: EntryTarget): string {
   return [vehicleNumber(row.vehicle), row.crew, `の${ENTRY_SLOT_LABELS[target.slot]}`].filter(Boolean).join(' ')
 }
-function openWrite(row: BookRow, target: EntryTarget) {
+/** 書く画面から「点呼を借りる」へ移れる欄 (乗務前・乗務後で借りられるときだけ) */
+const writeBorrow = ref<{ officeKey: string, row: BookRow, kind: LinkKind } | null>(null)
+function openWrite(officeKey: string, row: BookRow, target: EntryTarget) {
+  const kind = target.slot === 'pre' || target.slot === 'post' ? target.slot : null
+  writeBorrow.value = kind && row.slots?.[kind]?.canBorrow ? { officeKey, row, kind } : null
   entryLabel.value = rowLabel(row, target)
   editEntry(target)
+}
+/** 履歴の「直す」から (借りるは出さない) */
+function editFromHistory(target: EntryTarget) {
+  writeBorrow.value = null
+  editEntry(target)
+}
+function borrowFromWrite() {
+  const b = writeBorrow.value
+  if (b) openBorrow(b.officeKey, b.row, b.kind)
 }
 function openEntryHistory(row: BookRow, target: EntryTarget) {
   entryTarget.value = target
@@ -197,9 +210,8 @@ function print() {
           :date-label="dateLabel"
           :notes="o.notes"
           @others="openList(o.key)"
-          @borrow="(row, kind) => openBorrow(o.key, row, kind)"
           @history="openHistory"
-          @write="openWrite"
+          @write="(row, target) => openWrite(o.key, row, target)"
           @entry-history="openEntryHistory"
         >
           <UButton label="点呼一覧" icon="i-lucide-list" size="xs" color="neutral" variant="outline" class="print:hidden" @click="openList(o.key)" />
@@ -227,8 +239,8 @@ function print() {
     <TenkoListModal v-model:open="listOpen" :title="listData.title" :items="listData.items" :links="listData.links" @location="openLocation" />
     <TenkoLocationModal v-model:open="locationOpen" :target="locationTarget" :offices="locationOffices" @saved="load" />
     <BulkLocationModal v-model:open="bulkOpen" :date="date" :count="blankCount" @saved="onBulkSaved" />
-    <EntryEditModal v-model:open="writeOpen" :title="entryTitle" :target="entryTarget" :date="date" @saved="load" />
-    <EntryHistoryModal v-model:open="entryHistoryOpen" :title="entryTitle" :target="entryTarget" :date="date" @saved="load" @edit="editEntry" />
+    <EntryEditModal v-model:open="writeOpen" :title="entryTitle" :target="entryTarget" :date="date" :can-borrow="!!writeBorrow" @saved="load" @borrow="borrowFromWrite" />
+    <EntryHistoryModal v-model:open="entryHistoryOpen" :title="entryTitle" :target="entryTarget" :date="date" @saved="load" @edit="editFromHistory" />
     <BorrowTenkoModal v-model:open="borrowOpen" :title="linkTitle" :target="linkSlot" :date="date" :candidates="candidates" @saved="load" />
     <TenkoLinkHistoryModal v-model:open="historyOpen" :title="linkTitle" :target="linkSlot" :date="date" @saved="load" />
   </div>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { bulkLocationBody, bulkLocationMessage } from '~/utils/tenko-locations'
 
-// その日の場所が空の点呼を、点呼の端末の営業所でまとめて登録する (理由は必須。全件に同じ理由が付く)
+// その日の場所が空の点呼を、点呼の端末の営業所でまとめて登録する (理由は任意。全件に同じ理由が付く)
 const props = defineProps<{
   date: string
   /** 場所が空の点呼の件数 */
@@ -23,7 +23,7 @@ watch(open, (v) => {
   error.value = ''
 })
 
-const canSave = computed(() => !!reason.value.trim() && !saving.value)
+const canSave = computed(() => !saving.value)
 
 async function submit() {
   if (!canSave.value) return
@@ -44,7 +44,7 @@ async function submit() {
   >
     <template #body>
       <div class="space-y-3">
-        <UFormField label="理由" required>
+        <UFormField label="理由">
           <UTextarea v-model="reason" :rows="2" class="w-full" placeholder="例: 端末の営業所で点呼したため" />
         </UFormField>
         <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" />

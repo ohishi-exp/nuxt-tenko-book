@@ -36,6 +36,22 @@
   border-color: currentColor;
 }
 
+/* 押すと書く / 履歴が開く欄 (画面だけ。印刷には出さない) */
+@media screen {
+  .book-sheet .book-clickable {
+    cursor: pointer;
+  }
+
+  .book-sheet .book-clickable:hover {
+    background-color: color-mix(in oklab, var(--ui-primary) 8%, transparent);
+  }
+
+  .book-sheet .book-clickable:focus-visible {
+    outline: 2px solid var(--ui-primary);
+    outline-offset: -2px;
+  }
+}
+
 /* 手書きの欄 (印は付けず背景色で分かるように。印刷では既定で出さない) */
 .book-sheet .book-manual {
   background-color: color-mix(in oklab, var(--ui-warning) 22%, transparent);

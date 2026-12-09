@@ -2,7 +2,7 @@
 import { HISTORY_FAILED, linkErrorMessage } from '~/utils/tenko-links'
 import { entryBody, entryHistoryItems, type EntryHistoryItem, type EntryTarget } from '~/utils/tenko-book-entries'
 
-// 手書きの欄の履歴 (新しい順) と「直す」「消す」(消すの理由は必須。消すと自動の値に戻る)
+// 手書きの欄の履歴 (新しい順) と「直す」「消す」(消すの理由は任意。消すと自動の値に戻る)
 const props = defineProps<{
   title: string
   /** 履歴を見る欄 (無ければ閉じている) */
@@ -51,7 +51,7 @@ watch(open, (v) => {
   load()
 })
 
-const canRemove = computed(() => !!props.target && !!reason.value.trim() && !saving.value)
+const canRemove = computed(() => !!props.target && !saving.value)
 
 async function remove() {
   const t = props.target
@@ -106,7 +106,7 @@ const cell = 'border border-(--ui-border) px-2 py-1 text-left'
           </table>
         </div>
         <div class="space-y-2 border-t border-(--ui-border) pt-3">
-          <UFormField label="消す理由" required>
+          <UFormField label="消す理由">
             <UTextarea v-model="reason" :rows="2" class="w-full" />
           </UFormField>
           <UAlert v-if="error" color="error" icon="i-lucide-circle-alert" :title="error" />
