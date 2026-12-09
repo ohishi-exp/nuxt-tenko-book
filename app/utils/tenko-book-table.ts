@@ -504,10 +504,14 @@ export function dtakoShift(c: CrewRow, vehicle: string): DtakoShift | null {
 
 /**
  * 備考のデジタコの行 (「※3 岸上 勝吉: デジタコ 1926 4:18〜16:49」)。
- * 車番は 4 桁、帰庫が無ければ「4:18〜」
+ * 車番は 4 桁、帰庫が無ければ「4:18〜」。
+ * 出庫か帰庫のどちらかが点呼簿の日と違えば両方に日付 (「12/06 13:38〜12/08 12:37」。時刻が戻って見えないように)
  */
 export function dtakoShiftNote(mark: string, s: DtakoShift, date: string): string {
-  return `${mark} ${s.name}: デジタコ ${vehicleNumber(s.vehicle)} ${formatDtakoBookTime(s.out, date)}〜${s.in ? formatDtakoBookTime(s.in, date) : ''}`
+  const otherDay = [s.out, s.in].some(w => (w?.slice(0, 10) ?? date) !== date)
+  // 日付を付けるときは、どの日とも一致しない date で書かせる
+  const on = otherDay ? '' : date
+  return `${mark} ${s.name}: デジタコ ${vehicleNumber(s.vehicle)} ${formatDtakoBookTime(s.out, on)}〜${s.in ? formatDtakoBookTime(s.in, on) : ''}`
 }
 
 /** 同じ乗務員のデジタコの行が 2 行以上ある乗務員 (employee_id) */
