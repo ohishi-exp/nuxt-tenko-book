@@ -820,6 +820,11 @@ describe('crewSlots', () => {
     })
   })
 
+  it('まとめた行 (運行が 2 件以上) は乗務前 = 先頭・乗務後 = 最後の運行NO で借りる・履歴を引く', () => {
+    const slots = crewSlots(crew({ source: 'dtako', operations: [op('U1'), op('U2'), op('U3')] }), DATE)
+    expect([slots!.pre.unkoNo, slots!.post.unkoNo]).toEqual(['U1', 'U3'])
+  })
+
   it('借りた欄は記録を持ち、借りられない', () => {
     const l = link()
     const slots = crewSlots(crew({ source: 'dtako', operations: [op('U1')], post: tenko(), post_link: l }), DATE)

@@ -839,12 +839,15 @@ export function markRows(rows: BookRow[], vehicleNames: Map<string, string>, dat
   return notes
 }
 
-/** デジタコの行 (運行NO がある行) の乗務前・乗務後の欄の材料 (それ以外は null) */
+/** デジタコの行 (運行NO がある行) の乗務前・乗務後の欄の材料 (それ以外は null)。まとめた行は乗務前 = 先頭・乗務後 = 最後の運行NO */
 export function crewSlots(c: CrewRow, date: string): Record<LinkKind, BookSlot> | null {
   // 手書きの欄には借りない
-  const unkoNo = c.source === 'dtako' ? c.operations[0]?.unko_no : undefined
-  if (!unkoNo) return null
+  const ops = c.source === 'dtako' ? c.operations : []
+  if (!ops.length) return null
+  // まとめた行 (運行が 2 件以上) は乗務前 = 先頭・乗務後 = 最後の運行で借りる (worker と同じ)
+  const unkoNos: Record<LinkKind, string> = { pre: ops[0]!.unko_no, post: ops[ops.length - 1]!.unko_no }
   const slot = (kind: LinkKind): BookSlot => {
+    const unkoNo = unkoNos[kind]
     const t = c[kind]
     const link = kind === 'pre' ? c.pre_link : c.post_link
     return {
